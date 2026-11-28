@@ -18,7 +18,7 @@ import { Input } from "@/components/ui/input";
 import { api, brokerOptionLabel, money, pct, pnlClass, price } from "@/lib/client";
 import type { BacktestResult } from "@/lib/strategies/backtest";
 import { SCRIPT_REFERENCE, SCRIPT_TEMPLATES, looksLikePine } from "@/lib/strategies/script-templates";
-import { DATA_SYMBOLS, TIMEFRAMES, timeframeLabel } from "@/lib/trading/symbols";
+import { AUTO_MULTIPLIER, DATA_SYMBOLS, TIMEFRAMES, timeframeLabel } from "@/lib/trading/symbols";
 import type { PublicBroker } from "@/lib/trading/state";
 import { sanitizeTrail, type TrailConfig } from "@/lib/trading/trail";
 import type { Bot } from "@/lib/trading/types";
@@ -552,7 +552,7 @@ function DeployPanel({
   const [mt5Symbol, setMt5Symbol] = useState("");
   const [mt5Edited, setMt5Edited] = useState(false);
   const [priceSource, setPriceSource] = useState<"broker" | "deriv">("broker");
-  const [multiplier, setMultiplier] = useState(100);
+  const [multiplier, setMultiplier] = useState<number>(AUTO_MULTIPLIER);
   const [startNow, setStartNow] = useState(true);
   const isMt5 = broker?.kind === "mt5";
   const killOn = state?.settings.kill_switch ?? false;
@@ -686,7 +686,7 @@ function DeployPanel({
         <RiskField value={risk} onChange={onRisk} currency={broker?.currency} />
         <TrailField value={trail} onChange={onTrail} riskAmount={risk.mode === "amount" ? risk.amount : null} currency={broker?.currency} />
         {!isMt5 && (
-          <MultiplierField symbol={dataSymbol} value={multiplier} onChange={setMultiplier} label="Multiplier" />
+          <MultiplierField symbol={dataSymbol} value={multiplier} onChange={setMultiplier} />
         )}
       </FieldBox>
         <p className="text-xs text-muted-foreground">

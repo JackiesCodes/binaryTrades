@@ -50,7 +50,7 @@ export class ApiError extends Error {}
 const FIELD_HINTS: Record<string, string> = {
   risk_percent: "Risk per trade (%): between 0.1 and 5. For a dollar amount, use Fixed $",
   risk_amount: "Fixed risk per trade: an amount above 0",
-  deriv_multiplier: "Deriv multiplier: a whole number of at least 1",
+  deriv_multiplier: "Trade size: Automatic, or a Deriv multiplier of at least 1",
   timeframe: "Timeframe",
   data_symbol: "Market",
   symbol: "Symbol",

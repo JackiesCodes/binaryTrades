@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api, brokerOptionLabel } from "@/lib/client";
 import { STRATEGIES, defaultParams, getStrategy } from "@/lib/strategies";
-import { DATA_SYMBOLS, TIMEFRAMES, allowedMultipliers, defaultMultiplier, guessDataSymbol, symbolLabel } from "@/lib/trading/symbols";
+import { AUTO_MULTIPLIER, DATA_SYMBOLS, TIMEFRAMES, allowedMultipliers, defaultMultiplier, guessDataSymbol, isAutoMultiplier, symbolLabel } from "@/lib/trading/symbols";
 import type { PublicBroker } from "@/lib/trading/state";
 import type { Bot, Trade } from "@/lib/trading/types";
 import { cn } from "@/lib/utils";
@@ -134,7 +134,7 @@ export function BotForm({ brokers, onDone }: { brokers: PublicBroker[]; onDone: 
   const def = getStrategy(strategyId)!;
   const [strategyParams, setStrategyParams] = useState<Record<string, number>>({ ...defaultParams(def), ...presetParams });
   const [risk, setRisk] = useState<RiskValue>(riskValueOf());
-  const [multiplier, setMultiplier] = useState(100);
+  const [multiplier, setMultiplier] = useState<number>(AUTO_MULTIPLIER);
   const [priceSource, setPriceSource] = useState<"broker" | "deriv">("broker");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -503,31 +503,48 @@ export function describeCheck(bot: Pick<Bot, "status" | "source" | "timeframe" |
 }
 
 /**
- * Deriv multiplier picker. Offers only the values Deriv accepts on this market (Step Index has no ×100),
- * and moves to the market's default when the market changes to one that doesn't allow the current value.
+ * Trade size on Deriv. Automatic (the default): binaryTrades picks Deriv's multiplier for each trade,
+ * so the user only sets their risk and stop, like a broker's lot size. Advanced: one fixed multiplier,
+ * offering only values Deriv accepts on this market (Step Index has no ×100).
  */
-export function MultiplierField({ symbol, value, onChange, label = "Deriv multiplier" }: { symbol: string; value: number; onChange: (m: number) => void; label?: string }) {
+export function MultiplierField({ symbol, value, onChange, label = "Trade size" }: { symbol: string; value: number; onChange: (m: number) => void; label?: string }) {
   const allowed = allowedMultipliers(symbol);
+  const auto = isAutoMultiplier(value);
   useEffect(() => {
-    if (allowed && !allowed.includes(value)) onChange(defaultMultiplier(symbol));
+    if (!auto && allowed && !allowed.includes(value)) onChange(AUTO_MULTIPLIER);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [symbol]);
-  if (!allowed) {
-    return (
-      <Field label={label} hint="Must be a value Deriv allows for this market.">
-        <Input type="number" min="1" value={value} onChange={(e) => onChange(Number(e.target.value))} />
-      </Field>
-    );
-  }
+  const hint = auto
+    ? "Each trade is sized so that hitting your stop loses your risk amount. Nothing else to set."
+    : `Advanced: every trade uses Deriv's ×${value} multiplier. Deriv closes a trade once it has lost its stake, about ${(100 / value).toFixed(value >= 1000 ? 3 : 2)}% of the price from the entry.`;
   return (
-    <Field label={label} hint={`Values Deriv allows on ${symbolLabel(symbol)}.`}>
-      <select className={selectClass} value={allowed.includes(value) ? value : allowed[0]} onChange={(e) => onChange(Number(e.target.value))}>
-        {allowed.map((m) => (
-          <option key={m} value={m}>
-            ×{m}
-          </option>
-        ))}
-      </select>
+    <Field label={label} hint={hint}>
+      <div className="grid gap-2">
+        <select
+          className={selectClass}
+          value={auto ? "auto" : allowed && !allowed.includes(value) ? String(allowed[0]) : allowed ? String(value) : "custom"}
+          onChange={(e) => {
+            const v = e.target.value;
+            onChange(v === "auto" ? AUTO_MULTIPLIER : v === "custom" ? defaultMultiplier(symbol) : Number(v));
+          }}
+        >
+          <option value="auto">Automatic (recommended)</option>
+          <optgroup label="Fixed Deriv multiplier (advanced)">
+            {allowed ? (
+              allowed.map((m) => (
+                <option key={m} value={m}>
+                  ×{m}
+                </option>
+              ))
+            ) : (
+              <option value="custom">Choose a multiplier…</option>
+            )}
+          </optgroup>
+        </select>
+        {!auto && !allowed && (
+          <Input type="number" min="1" aria-label="Deriv multiplier" value={value} onChange={(e) => onChange(Number(e.target.value))} />
+        )}
+      </div>
     </Field>
   );
 }

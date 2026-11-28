@@ -8,7 +8,7 @@ import { SCRIPT_STRATEGY_ID, ScriptError, scriptStrategy } from "@/lib/strategie
 import { botCandles } from "@/lib/trading/engine";
 import { inTradingHours } from "@/lib/trading/hours";
 import { forUser } from "@/lib/trading/store";
-import { validMultiplier } from "@/lib/trading/symbols";
+import { allowedMultipliers, isAutoMultiplier, roomMultiplier, symbolLabel } from "@/lib/trading/symbols";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -31,7 +31,7 @@ export const GET = withUser<{ params: { id: string } }>(async (user, _request, {
   const hours = bot.trading_hours ?? null;
   // Deriv: a multiplier trade can't lose more than its stake, so it closes price ÷ multiplier away
   // even when the bot's stop is further. Show that, as the live bot would trade.
-  const multiplier = broker?.kind === "deriv" ? validMultiplier(bot.symbol, bot.deriv_multiplier) : null;
+  const multiplier = broker?.kind === "deriv" ? roomMultiplier(bot.symbol, bot.deriv_multiplier) : null;
 
   let def;
   try {
@@ -88,9 +88,12 @@ export const GET = withUser<{ params: { id: string } }>(async (user, _request, {
     const cap = lastBar.close / multiplier;
     if (Number.isFinite(want) && want > cap * 1.001) {
       const suggest = Math.floor(cap * 0.8 * 100) / 100;
+      const lowest = Math.min(...(allowedMultipliers(bot.symbol) ?? [multiplier]));
       warning =
-        `On Deriv at ×${multiplier}, a trade can't lose more than its stake, so it closes about ${cap.toFixed(2)} away, before its ` +
-        `${want} stop (and loses less than the bot's risk). For the full stop, set stop_distance to ${suggest} or less.`;
+        `Deriv closes a trade once it has lost the money put into it. On ${symbolLabel(bot.data_symbol)} that happens about ${cap.toFixed(2)} ` +
+        `from the entry — before this bot's ${want} stop — so trades close there and lose less than the bot's risk. ` +
+        `For your own stop to be used, set stop_distance to ${suggest} or less.` +
+        (!isAutoMultiplier(bot.deriv_multiplier) && multiplier > lowest ? " Or set Trade size to Automatic, which gives the most room." : "");
     }
   }
   const last = result.trades.at(-1);

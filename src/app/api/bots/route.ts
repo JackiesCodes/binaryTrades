@@ -6,7 +6,7 @@ import { jsonError, zodError } from "@/lib/http";
 import { randomToken } from "@/lib/secrets";
 import { defaultParams, getStrategy } from "@/lib/strategies";
 import { MAX_SCRIPT_LENGTH, SCRIPT_STRATEGY_ID, ScriptError, checkScript } from "@/lib/strategies/script";
-import { allowedMultipliers, defaultMultiplier, guessDataSymbol, multiplierMessage } from "@/lib/trading/symbols";
+import { AUTO_MULTIPLIER, allowedMultipliers, guessDataSymbol, isAutoMultiplier, multiplierMessage } from "@/lib/trading/symbols";
 import { forUser, getSettings, log, newId, nowIso } from "@/lib/trading/store";
 import { sanitizeTrail } from "@/lib/trading/trail";
 import type { Bot } from "@/lib/trading/types";
@@ -24,7 +24,8 @@ const botInputSchema = z.object({
   strategy_params: z.record(z.coerce.number()).optional(),
   risk_percent: z.coerce.number().min(0.1).max(5).default(1),
   risk_amount: z.coerce.number().positive().max(1_000_000).nullable().optional(),
-  deriv_multiplier: z.coerce.number().int().min(1).max(10000).optional(),
+  /** 0 = Automatic trade size (the default): binaryTrades picks Deriv's multiplier per trade. */
+  deriv_multiplier: z.coerce.number().int().min(0).max(10000).optional(),
   /** "broker": read candles from the bot's own MT5 account (bridge EA). */
   price_source: z.enum(["deriv", "broker"]).default("deriv"),
   /** JavaScript source, for strategy_id "script". */
@@ -47,9 +48,9 @@ export const POST = withUser(async (user, request) => {
 
   const broker = await store.brokers.get(input.broker_account_id);
   if (!broker) return jsonError(400, "UNKNOWN_BROKER");
-  const multiplier = input.deriv_multiplier ?? defaultMultiplier(input.symbol);
+  const multiplier = input.deriv_multiplier ?? AUTO_MULTIPLIER;
   const allowed = broker.kind === "deriv" ? allowedMultipliers(input.symbol) : null;
-  if (allowed && !allowed.includes(multiplier)) return jsonError(400, "BAD_MULTIPLIER", multiplierMessage(input.symbol, multiplier, allowed));
+  if (allowed && !isAutoMultiplier(multiplier) && !allowed.includes(multiplier)) return jsonError(400, "BAD_MULTIPLIER", multiplierMessage(input.symbol, multiplier, allowed));
 
   let strategy: Bot["strategy"] = null;
   if (input.source === "builtin" && input.strategy_id === SCRIPT_STRATEGY_ID) {

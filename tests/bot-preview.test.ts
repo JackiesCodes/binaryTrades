@@ -79,7 +79,7 @@ describe("/api/bots/:id/preview", () => {
     expect(buy.side).toBe("buy");
     expect(buy.entry - buy.stop).toBeCloseTo(buy.entry / 100, 6); // closes 1 away, not 3
     expect(buy.target! - buy.entry).toBeCloseTo(7.5, 6); // the target is unchanged
-    expect(p.warning).toMatch(/at ×100, a trade can't lose more than its stake, so it closes about 1\.00 away, before its 3 stop .* set stop_distance to 0\.79 or less/);
+    expect(p.warning).toMatch(/^Deriv closes a trade once it has lost the money put into it\. On Gold \(XAU\/USD\) that happens about 1\.00 from the entry — before this bot's 3 stop .* set stop_distance to 0\.79 or less\.$/);
   });
 
   it("no warning when the stop fits", async () => {

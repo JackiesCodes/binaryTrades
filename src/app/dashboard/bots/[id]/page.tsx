@@ -5,7 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ArrowLeft, Trash2 } from "lucide-react";
 
-import { RiskField, WebhookSetup, botKind, botStats, describeCheck, riskBody, riskError, riskLabel, riskValueOf, useBotActions, type RiskValue } from "@/components/app/bot-parts";
+import { MultiplierField, RiskField, WebhookSetup, botKind, botStats, describeCheck, riskBody, riskError, riskLabel, riskValueOf, useBotActions, type RiskValue } from "@/components/app/bot-parts";
 import { BotPerformance } from "@/components/app/bot-performance";
 import { ChallengePanel } from "@/components/app/challenge";
 import { TradingHoursField } from "@/components/app/trading-hours-field";
@@ -18,7 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { brokerOptionLabel, money, pnlClass, price, timeAgo } from "@/lib/client";
 import { getStrategy } from "@/lib/strategies";
-import { DATA_SYMBOLS, timeframeLabel } from "@/lib/trading/symbols";
+import { DATA_SYMBOLS, timeframeLabel, tradeSizeLabel } from "@/lib/trading/symbols";
 import type { TradingHours } from "@/lib/trading/hours";
 import type { TrailConfig } from "@/lib/trading/trail";
 import type { Bot, Trade } from "@/lib/trading/types";
@@ -57,6 +57,7 @@ function BotView({ bot }: { bot: Bot }) {
   const [account, setAccount] = useState(bot.broker_account_id ?? "");
   const [hours, setHours] = useState<TradingHours | null>(bot.trading_hours ?? null);
   const [trail, setTrail] = useState<TrailConfig | null>(bot.trail ?? null);
+  const [size, setSize] = useState<number>(bot.deriv_multiplier);
   const [selected, setSelected] = useState<Trade | null>(null);
   const [now] = useState(() => Math.floor(Date.now() / 1000));
 
@@ -65,7 +66,8 @@ function BotView({ bot }: { bot: Bot }) {
     setAccount(bot.broker_account_id ?? "");
     setHours(bot.trading_hours ?? null);
     setTrail(bot.trail ?? null);
-  }, [bot.risk_percent, bot.risk_amount, bot.broker_account_id, JSON.stringify(bot.trading_hours ?? null), JSON.stringify(bot.trail ?? null)]); // eslint-disable-line react-hooks/exhaustive-deps
+    setSize(bot.deriv_multiplier);
+  }, [bot.risk_percent, bot.risk_amount, bot.broker_account_id, bot.deriv_multiplier, JSON.stringify(bot.trading_hours ?? null), JSON.stringify(bot.trail ?? null)]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!state) return null;
   const s = botStats(bot, state.open_trades, state.closed_trades);
@@ -84,7 +86,8 @@ function BotView({ bot }: { bot: Bot }) {
   const hoursChanged = JSON.stringify(hours) !== JSON.stringify(bot.trading_hours ?? null);
   const trailChanged = JSON.stringify(trail) !== JSON.stringify(bot.trail ?? null);
   const trailInvalid = trail !== null && !(trail.start_r >= 0.1 && trail.start_r <= 20 && trail.distance_r >= 0.1 && trail.distance_r <= 20);
-  const dirty = riskChanged || hoursChanged || trailChanged || account !== (bot.broker_account_id ?? "");
+  const sizeChanged = size !== bot.deriv_multiplier;
+  const dirty = riskChanged || hoursChanged || trailChanged || sizeChanged || account !== (bot.broker_account_id ?? "");
   const check = describeCheck(bot, timeframeLabel(bot.timeframe));
   const tv = bot.source === "tradingview" || /function\s+onAlert\s*\(/.test(bot.strategy?.code ?? "");
   const list_ = list === "open" ? s.open : s.closed.slice().reverse();
@@ -96,6 +99,7 @@ function BotView({ bot }: { bot: Bot }) {
         ...(account !== (bot.broker_account_id ?? "") ? { broker_account_id: account } : {}),
         ...(hoursChanged ? { trading_hours: hours } : {}),
         ...(trailChanged ? { trail } : {}),
+        ...(sizeChanged ? { deriv_multiplier: size } : {}),
       },
       "Settings saved",
     );
@@ -130,7 +134,7 @@ function BotView({ bot }: { bot: Bot }) {
               {broker?.label ?? "No account"}
             </span>
             <span className="truncate px-2 py-2 text-center text-muted-foreground">
-              {broker?.kind === "deriv" ? `×${bot.deriv_multiplier}` : broker?.kind === "mt5" ? `Magic ${bot.magic}` : "—"}
+              {broker?.kind === "deriv" ? tradeSizeLabel(bot.deriv_multiplier) : broker?.kind === "mt5" ? `Magic ${bot.magic}` : "—"}
             </span>
           </div>
           <Switcher
@@ -183,6 +187,7 @@ function BotView({ bot }: { bot: Bot }) {
                     ))}
                   </select>
                 </label>
+                {broker?.kind === "deriv" && <MultiplierField symbol={bot.symbol} value={size} onChange={setSize} />}
                 <TradingHoursField value={hours} onChange={setHours} />
                 <TrailField value={trail} onChange={setTrail} riskAmount={risk.mode === "amount" ? risk.amount : null} currency={broker?.currency} />
               </FieldBox>

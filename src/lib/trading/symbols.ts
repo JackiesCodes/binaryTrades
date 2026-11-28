@@ -108,3 +108,41 @@ export function defaultMultiplier(symbol: string): number {
 export function multiplierMessage(symbol: string, multiplier: number, allowed: readonly number[]): string {
   return `Deriv doesn't allow ×${multiplier} on ${symbolLabel(symbol)}. Choose one of: ${allowed.map((m) => `×${m}`).join(", ")}.`;
 }
+
+/**
+ * deriv_multiplier 0 = Automatic trade size: binaryTrades picks Deriv's multiplier for each trade,
+ * so the user only sets their risk and stop (like a broker's lot size from a stop and an amount).
+ */
+export const AUTO_MULTIPLIER = 0;
+
+export const isAutoMultiplier = (setting: number | null | undefined) => !setting || setting <= 0;
+
+/** Deriv closes a multiplier trade once it has lost its stake; keep the bot's stop inside that, with room for commission. */
+const ROOM_MARGIN = 0.9;
+
+/**
+ * The multiplier for one trade. A fixed setting is used as Deriv allows it. Automatic: the highest
+ * one whose stake limit (price ÷ multiplier) still leaves room for the stop — the smallest stake for
+ * the same risk — or, if none does, the lowest (the most room Deriv gives on this market).
+ */
+export function tradeMultiplier(symbol: string, setting: number, price: number | null | undefined, stopDistance: number | null | undefined): number {
+  if (!isAutoMultiplier(setting)) return validMultiplier(symbol, setting);
+  const allowed = allowedMultipliers(symbol);
+  if (!allowed) return defaultMultiplier(symbol);
+  const lowest = Math.min(...allowed);
+  if (!(price && price > 0 && stopDistance && stopDistance > 0)) return lowest;
+  const fits = allowed.filter((m) => stopDistance <= (ROOM_MARGIN * price) / m);
+  return fits.length ? Math.max(...fits) : lowest;
+}
+
+/** The multiplier that sets the furthest a stop can be on this market: automatic → the lowest Deriv allows. */
+export function roomMultiplier(symbol: string, setting: number): number {
+  if (!isAutoMultiplier(setting)) return validMultiplier(symbol, setting);
+  const allowed = allowedMultipliers(symbol);
+  return allowed ? Math.min(...allowed) : defaultMultiplier(symbol);
+}
+
+/** "Automatic" or "×750", for showing a bot's trade size setting. */
+export function tradeSizeLabel(setting: number): string {
+  return isAutoMultiplier(setting) ? "Auto size" : `×${setting}`;
+}
