@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { runBacktest } from "@/lib/strategies/backtest";
 import { ScriptError, checkScript, loadScriptEngine, looksLikePine, runScript, runScriptAlert, sampleCandles, scriptStrategy } from "@/lib/strategies/script";
 import { SCRIPT_TEMPLATES } from "@/lib/strategies/script-templates";
+import { inTradingHours } from "@/lib/trading/hours";
 
 const candles = sampleCandles(400);
 
@@ -103,4 +104,52 @@ describe("script bots", () => {
     expect(def.positions(bars, { dir: 1 })[5]).toBe(1);
     expect(def.positions(bars, { dir: -1 })[5]).toBe(-1);
   });
+});
+
+describe("position is the system's real trade, for any script", () => {
+  // A script that keeps no trade of its own: a fresh signal every 7 flat candles, then it just holds
+  // whatever position says. It records what position showed on every candle.
+  const naive = `
+    const seen = [];
+    function onBar(i) {
+      seen.push(position.side === "long" ? "L" : position.side === "short" ? "S" : "-");
+      if (i === bars.length - 1) console.log(seen.join(""));
+      if (!position.side && i % 7 === 0) return { action: i % 14 === 0 ? "buy" : "sell", restart: true };
+      return position.side === "long" ? "buy" : position.side === "short" ? "sell" : "close";
+    }`;
+  const bars = sampleCandles(400);
+  const index = new Map(bars.map((b, i) => [b.epoch, i]));
+  const settings = [
+    { name: "plain", ctx: {} },
+    { name: "protect profits", ctx: { trail: { start_r: 0.5, distance_r: 0.5 } } },
+    { name: "protect profits, no target", ctx: { trail: { start_r: 1, distance_r: 0.7, no_target: true } } },
+    { name: "Deriv ×300 limit", ctx: { multiplier: 300 } },
+    { name: "trading hours", ctx: { hours: { from: 9, to: 17, days: [1, 2, 3, 4, 5], tz: "UTC" } } },
+  ];
+
+  for (const { name, ctx } of settings) {
+    it(`matches the backtest candle by candle: ${name}`, async () => {
+      const context = { live: false, account: null, broker_position: null, ...ctx };
+      const params = { atr_mult: 1.5, rr: 2 };
+      const run = runScript(await loadScriptEngine(), naive, bars, params, context);
+      const seen = run.logs.at(-1)!;
+
+      const def = await scriptStrategy(naive, "naive", context);
+      const { trades } = runBacktest(bars, def, params, {
+        initialBalance: 10_000, riskPercent: 1, costPercent: 0.02, timeframe: 3600,
+        trail: context.trail ?? null,
+        stopCap: context.multiplier ? (p) => p / context.multiplier! : undefined,
+        canOpen: context.hours ? (epoch) => inTradingHours(context.hours!, new Date(epoch * 1000)) : undefined,
+      });
+      expect(trades.length).toBeGreaterThan(5);
+      // What the system held after each candle, from the backtest's own trades.
+      const want = Array.from({ length: bars.length }, () => "-");
+      for (const t of trades) {
+        const from = index.get(t.entry_epoch)!;
+        const to = t.reason === "end" ? bars.length : index.get(t.exit_epoch)!;
+        for (let i = from; i < to; i++) want[i] = t.side === "buy" ? "L" : "S";
+      }
+      expect(seen).toBe(want.join(""));
+    });
+  }
 });

@@ -94,94 +94,15 @@ export function runBacktest(
   const atrMult = params.atr_mult ?? 2;
   const rr = params.rr ?? 0;
 
-  let balance = options.initialBalance;
-  let pos: OpenPosition | null = null;
-  const trades: BacktestTrade[] = [];
+  const sim = createPositionSim(candles, atr, { ...options, atrMult, rr });
   const equity: Array<{ epoch: number; equity: number }> = [];
-
-  const close = (exit: number, epoch: number, reason: BacktestTrade["reason"]) => {
-    const p = pos!;
-    const gross = (exit - p.entry) * p.dir * p.units;
-    const cost = (p.units * p.entry * options.costPercent) / 100;
-    const pnl = gross - cost;
-    balance += pnl;
-    trades.push({
-      side: p.dir === 1 ? "buy" : "sell",
-      entry_epoch: p.entryEpoch,
-      exit_epoch: epoch,
-      entry: p.entry,
-      exit,
-      pnl,
-      r_multiple: p.risk > 0 ? pnl / p.risk : 0,
-      reason,
-      stop: p.stop,
-      target: p.target,
-    });
-    pos = null;
-  };
-
   for (let i = from; i < to; i++) {
-    const bar = candles[i]!;
-    const want = desired[i - 1]!;
-    const restart = want !== 0 && Boolean(levels?.get(i - 1)?.restart);
-
-    if (pos && (want !== pos.dir || restart)) close(bar.open, bar.epoch, "signal");
-
-    // Like the live bot: outside its hours a fresh signal is skipped, and it doesn't enter that move late.
-    if (!pos && want !== 0 && (want !== desired[i - 2]! || restart) && (options.canOpen?.(bar.epoch) ?? true)) {
-      const dir = want as 1 | -1;
-      const own = resolveLevels(dir, bar.open, levels?.get(i - 1));
-      const stopDist = own.stop !== null ? Math.abs(bar.open - own.stop) : atr[i - 1]! * atrMult;
-      if (Number.isFinite(stopDist) && stopDist > 0 && balance > 0) {
-        const risk = options.riskAmount && options.riskAmount > 0 ? options.riskAmount : (balance * options.riskPercent) / 100;
-        const cap = options.stopCap?.(bar.open);
-        const stopAt = own.stop ?? bar.open - dir * stopDist;
-        pos = {
-          dir,
-          entry: bar.open,
-          stop: cap !== undefined && cap > 0 && Math.abs(bar.open - stopAt) > cap ? bar.open - dir * cap : stopAt,
-          target: options.trail?.no_target ? null : (own.target ?? (rr > 0 ? bar.open + dir * rr * stopDist : null)),
-          units: risk / stopDist,
-          risk,
-          entryEpoch: bar.epoch,
-          r: stopDist,
-          best: bar.open,
-          trailStop: null,
-        };
-      }
-    }
-
-    if (pos) {
-      const p: OpenPosition = pos;
-      // Protect profits: the trailing stop (set from earlier candles) is checked first, as it's the
-      // nearer one; a gap through it fills at the open. Then this candle's range moves it on.
-      const t = options.trail
-        ? trailStep(
-            { side: p.dir === 1 ? "buy" : "sell", entry: p.entry, firstStop: p.entry - p.dir * p.r },
-            options.trail,
-            { best: p.best, stop: p.trailStop },
-            { high: bar.high, low: bar.low },
-          )
-        : null;
-      const stopHit = p.dir === 1 ? bar.low <= p.stop : bar.high >= p.stop;
-      const targetHit = p.target !== null && (p.dir === 1 ? bar.high >= p.target : bar.low <= p.target);
-      if (t?.hit && p.trailStop !== null) {
-        const gapped = p.dir === 1 ? bar.open < p.trailStop : bar.open > p.trailStop;
-        close(gapped ? bar.open : p.trailStop, bar.epoch, "trail");
-      } else if (stopHit) close(p.stop, bar.epoch, "stop");
-      else if (targetHit) close(p.target!, bar.epoch, "target");
-      else if (t) {
-        p.best = t.best;
-        p.trailStop = t.stop;
-      }
-    }
-
-    const floating = pos ? (bar.close - pos.entry) * pos.dir * pos.units : 0;
-    equity.push({ epoch: bar.epoch, equity: balance + floating });
+    sim.step(i, desired[i - 1]!, desired[i - 2]!, levels?.get(i - 1));
+    equity.push({ epoch: candles[i]!.epoch, equity: sim.equityAt(i) });
   }
-
-  if (pos && to > from) close(candles[to - 1]!.close, candles[to - 1]!.epoch, "end");
-  if (equity.length) equity[equity.length - 1]!.equity = balance;
+  if (to > from) sim.closeAtEnd(to - 1);
+  const trades = sim.trades;
+  if (equity.length) equity[equity.length - 1]!.equity = sim.balance;
 
   return {
     metrics: computeMetrics(trades, equity, options, candles[from - 1]!?.close, candles[to - 1]!?.close),
@@ -340,5 +261,151 @@ export function resolveLevels(
   return {
     stop: stop !== null && (entry - stop) * dir > 0 ? stop : null,
     target: target !== null && (target - entry) * dir > 0 ? target : null,
+  };
+}
+
+/** What a strategy holds on a bar, as the system sees it (stops, targets, trailing and limits applied). */
+export interface SimPosition {
+  side: "long" | "short";
+  /** Bar the trade opened on (at its open) and the entry price. */
+  entryIndex: number;
+  entryPrice: number;
+  stop: number;
+  target: number | null;
+  /** Protect profits: the trailing stop once it has started, else null. */
+  trailStop: number | null;
+}
+
+export interface SimExit {
+  index: number;
+  side: "long" | "short";
+  reason: BacktestTrade["reason"];
+  price: number;
+  pnl: number;
+}
+
+type SimOptions = Pick<BacktestOptions, "initialBalance" | "riskPercent" | "riskAmount" | "costPercent" | "stopCap" | "trail" | "canOpen"> & {
+  atrMult: number;
+  rr: number;
+};
+
+/**
+ * The one set of trading rules every test, backtest and preview uses, one bar at a time: a
+ * position opens at a bar's open when the wanted position changes (or on a restart), and closes on
+ * a change of mind, its trailing stop, its stop or its target (in that order — the pessimistic
+ * choice when a bar touches more than one). Script runs drive it bar by bar, so a script's
+ * `position` is always the trade the system really holds.
+ */
+export function createPositionSim(candles: Candle[], atr: ArrayLike<number>, options: SimOptions) {
+  let balance = options.initialBalance;
+  let pos: OpenPosition | null = null;
+  let entryIndex = -1;
+  let lastExit: SimExit | null = null;
+  const trades: BacktestTrade[] = [];
+
+  const close = (i: number, exit: number, reason: BacktestTrade["reason"]) => {
+    const p = pos!;
+    const gross = (exit - p.entry) * p.dir * p.units;
+    const cost = (p.units * p.entry * options.costPercent) / 100;
+    const pnl = gross - cost;
+    balance += pnl;
+    trades.push({
+      side: p.dir === 1 ? "buy" : "sell",
+      entry_epoch: p.entryEpoch,
+      exit_epoch: candles[i]!.epoch,
+      entry: p.entry,
+      exit,
+      pnl,
+      r_multiple: p.risk > 0 ? pnl / p.risk : 0,
+      reason,
+      stop: p.stop,
+      target: p.target,
+    });
+    lastExit = { index: i, side: p.dir === 1 ? "long" : "short", reason, price: exit, pnl };
+    pos = null;
+  };
+
+  return {
+    trades,
+    get balance() {
+      return balance;
+    },
+    /**
+     * Bar i: acts on the wanted position decided on the bar before (`want`, with `prevWant` from the
+     * bar before that, and the stop / target / restart it set), then checks the bar's range.
+     */
+    step(i: number, want: number, prevWant: number, level: { stop: number | null; target: number | null; restart?: boolean } | undefined) {
+      const bar = candles[i]!;
+      const restart = want !== 0 && Boolean(level?.restart);
+
+      if (pos && (want !== pos.dir || restart)) close(i, bar.open, "signal");
+
+      // Like the live bot: outside its hours a fresh signal is skipped, and it doesn't enter that move late.
+      if (!pos && want !== 0 && (want !== prevWant || restart) && (options.canOpen?.(bar.epoch) ?? true)) {
+        const dir = want as 1 | -1;
+        const own = resolveLevels(dir, bar.open, level);
+        const stopDist = own.stop !== null ? Math.abs(bar.open - own.stop) : atr[i - 1]! * options.atrMult;
+        if (Number.isFinite(stopDist) && stopDist > 0 && balance > 0) {
+          const risk = options.riskAmount && options.riskAmount > 0 ? options.riskAmount : (balance * options.riskPercent) / 100;
+          const cap = options.stopCap?.(bar.open);
+          const stopAt = own.stop ?? bar.open - dir * stopDist;
+          pos = {
+            dir,
+            entry: bar.open,
+            stop: cap !== undefined && cap > 0 && Math.abs(bar.open - stopAt) > cap ? bar.open - dir * cap : stopAt,
+            target: options.trail?.no_target ? null : (own.target ?? (options.rr > 0 ? bar.open + dir * options.rr * stopDist : null)),
+            units: risk / stopDist,
+            risk,
+            entryEpoch: bar.epoch,
+            r: stopDist,
+            best: bar.open,
+            trailStop: null,
+          };
+          entryIndex = i;
+        }
+      }
+
+      if (pos) {
+        const p: OpenPosition = pos;
+        // Protect profits: the trailing stop (set from earlier candles) is checked first, as it's the
+        // nearer one; a gap through it fills at the open. Then this candle's range moves it on.
+        const t = options.trail
+          ? trailStep(
+              { side: p.dir === 1 ? "buy" : "sell", entry: p.entry, firstStop: p.entry - p.dir * p.r },
+              options.trail,
+              { best: p.best, stop: p.trailStop },
+              { high: bar.high, low: bar.low },
+            )
+          : null;
+        const stopHit = p.dir === 1 ? bar.low <= p.stop : bar.high >= p.stop;
+        const targetHit = p.target !== null && (p.dir === 1 ? bar.high >= p.target : bar.low <= p.target);
+        if (t?.hit && p.trailStop !== null) {
+          const gapped = p.dir === 1 ? bar.open < p.trailStop : bar.open > p.trailStop;
+          close(i, gapped ? bar.open : p.trailStop, "trail");
+        } else if (stopHit) close(i, p.stop, "stop");
+        else if (targetHit) close(i, p.target!, "target");
+        else if (t) {
+          p.best = t.best;
+          p.trailStop = t.stop;
+        }
+      }
+    },
+    /** Balance plus the open trade's value at bar i's close. */
+    equityAt(i: number) {
+      return balance + (pos ? (candles[i]!.close - pos.entry) * pos.dir * pos.units : 0);
+    },
+    closeAtEnd(i: number) {
+      if (pos) close(i, candles[i]!.close, "end");
+    },
+    /** The open position after the last step, or null. */
+    position(): SimPosition | null {
+      return pos
+        ? { side: pos.dir === 1 ? "long" : "short", entryIndex, entryPrice: pos.entry, stop: pos.stop, target: pos.target, trailStop: pos.trailStop }
+        : null;
+    },
+    /** The most recent closed trade, or null. */
+    lastExit(): SimExit | null {
+      return lastExit;
+    },
   };
 }

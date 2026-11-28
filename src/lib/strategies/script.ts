@@ -4,6 +4,8 @@ import { getQuickJS, shouldInterruptAfterDeadline, type QuickJSContext, type Qui
 
 import { looksLikePine } from "@/lib/strategies/script-templates";
 import type { Candle, StrategyDefinition, TradeLevels } from "@/lib/strategies/types";
+import { atrSeries } from "@/lib/strategies";
+import { createPositionSim } from "@/lib/strategies/backtest";
 import { inTradingHours, type TradingHours } from "@/lib/trading/hours";
 import type { TrailConfig } from "@/lib/trading/trail";
 
@@ -73,8 +75,15 @@ function canOpen(i) {
   const c = __context.can_open;
   return !c || c[i] !== 0;
 }
-/** The script's own position while onBar runs: { side: "long" | "short" | null, entryIndex, entryPrice, barsHeld }. */
-let position = { side: null, entryIndex: null, entryPrice: null, barsHeld: 0 };
+/**
+ * The trade the system holds while onBar(i) runs, after bar i: { side: "long" | "short" | null,
+ * entryIndex (the signal's candle), entryPrice (the fill), barsHeld, stop, target, trailStop }. It is the real one — closed by its
+ * stop, target, trailing stop, Deriv's stake limit, or skipped outside trading hours, exactly as the
+ * bot, tests and Bot on chart close it. Live, on the latest candle, it is the trade at the broker.
+ */
+let position = { side: null, entryIndex: null, entryPrice: null, barsHeld: 0, stop: null, target: null, trailStop: null };
+/** The last trade that closed: { index, side, reason: "stop" | "target" | "trail" | "signal", price, pnl } — or null. */
+let lastExit = null;
 const __inputs = {};
 const __logs = [];
 const bars = __bars.map((b) => ({ time: b.epoch, open: b.open, high: b.high, low: b.low, close: b.close }));
@@ -233,24 +242,46 @@ const RUNNER = String.raw`
   }
   // Alert-only scripts never trade on bars.
   const onBar = typeof globalThis.__onBar === "function" ? globalThis.__onBar : () => undefined;
+  const simStep = globalThis.__sim;
   let pos = 0;
   let out = "";
   const levels = {};
+  const wants = [];
+  let held = null;
   for (let i = 0; i < bars.length; i++) {
+    // The system's own trade simulation (the same rules as backtests, the preview and the bot) acts
+    // on what the script wanted on the bars before, then tells the script what is really open.
+    if (i >= 2) {
+      const lv = levels[i - 1];
+      const st = JSON.parse(simStep(JSON.stringify([i, wants[i - 1], wants[i - 2], lv ? lv[0] : null, lv ? lv[1] : null, lv ? lv[2] === 1 : false])));
+      held = st.p;
+      lastExit = st.x ? Object.freeze(st.x) : null;
+    }
+    let p = held;
+    if (live && i === bars.length - 1) {
+      // Live, the broker has the final word on the latest candle.
+      const side = brokerPosition ? (brokerPosition.side === "buy" ? "long" : "short") : null;
+      p = !side ? null : held && held.side === side ? held : { side, entryIndex: null, entryPrice: brokerPosition.entry, stop: null, target: null, trailStop: null };
+    }
+    // entryIndex is the candle of the signal (the trade fills at the next candle's open), as before.
+    const signalAt = p && p.entryIndex !== null ? p.entryIndex - 1 : null;
     position = Object.freeze({
-      side: pos === 1 ? "long" : pos === -1 ? "short" : null,
-      entryIndex: position.entryIndex,
-      entryPrice: position.entryPrice,
-      barsHeld: pos ? i - position.entryIndex : 0,
+      side: p ? p.side : null,
+      entryIndex: signalAt,
+      entryPrice: p ? p.entryPrice : null,
+      barsHeld: signalAt !== null ? i - signalAt : 0,
+      stop: p ? p.stop : null,
+      target: p ? p.target : null,
+      trailStop: p ? p.trailStop : null,
     });
     const d = __decide(onBar(i), "onBar(" + i + ")");
     const next = d.action === undefined ? pos : d.action;
     // restart: close the current trade and open a fresh one now, even in the same direction.
     if (next !== 0 && (next !== pos || d.restart)) {
-      position = { side: null, entryIndex: i, entryPrice: close[i], barsHeld: 0 };
       if (d.stop !== undefined || d.target !== undefined || d.restart) levels[i] = [d.stop ?? null, d.target ?? null, d.restart ? 1 : 0];
     }
     pos = next;
+    wants.push(pos);
     out += pos === -1 ? "2" : String(pos);
   }
   return JSON.stringify({ p: out, levels, inputs: __inputs, logs: __logs, alert: hasAlert, bar: typeof globalThis.__onBar === "function" });
@@ -286,7 +317,7 @@ const ALERT_RUNNER = String.raw`
   const onAlert = globalThis.__onAlert;
   if (typeof onAlert !== "function") throw new Error("This script has no onAlert(alert) function.");
   const brokerSide = brokerPosition ? (brokerPosition.side === "buy" ? "long" : "short") : null;
-  position = Object.freeze({ side: brokerSide, entryIndex: null, entryPrice: brokerPosition ? brokerPosition.entry : null, barsHeld: 0 });
+  position = Object.freeze({ side: brokerSide, entryIndex: null, entryPrice: brokerPosition ? brokerPosition.entry : null, barsHeld: 0, stop: null, target: null, trailStop: null });
   const d = __decide(onAlert(JSON.parse(globalThis.__ALERT_JSON), bars.length - 1), "onAlert");
   return JSON.stringify({ d, logs: __logs });
 })()
@@ -296,7 +327,7 @@ export interface ScriptContext {
   live: boolean;
   account: { broker: string; balance: number; equity: number; currency: string; is_demo: boolean } | null;
   broker_position: { side: "buy" | "sell"; entry: number | null; size: number; pnl: number } | null;
-  /** The bot's Protect profits setting, so a script that follows its own trade can follow it the same way. */
+  /** The bot's Protect profits setting: applied to the script's `position`, and readable as `protect`. */
   trail?: TrailConfig | null;
   /** Deriv multiplier: a trade closes when it loses its stake, price ÷ multiplier from the entry. */
   multiplier?: number | null;
@@ -367,6 +398,7 @@ function inSandbox(
   context: ScriptContext,
   runner: string,
   extra: Record<string, string> = {},
+  host: Record<string, (arg: string) => string> = {},
 ): string {
   if (code.length > MAX_SCRIPT_LENGTH) throw new ScriptError(`Script is too long (max ${MAX_SCRIPT_LENGTH} characters).`);
   const runtime = qjs.newRuntime();
@@ -384,6 +416,11 @@ function inSandbox(
     setString("__PARAMS_JSON", JSON.stringify(params ?? {}));
     setString("__CONTEXT_JSON", JSON.stringify(sandboxContext(context, candles)));
     for (const [k, v] of Object.entries(extra)) setString(k, v);
+    for (const [name, fn] of Object.entries(host)) {
+      const handle = ctx.newFunction(name, (arg) => ctx.newString(fn(String(ctx.getString(arg)))));
+      ctx.setProp(ctx.global, name, handle);
+      handle.dispose();
+    }
     evalOrThrow(ctx, PRELUDE + DECIDE, "prelude.js");
     // The script runs inside its own function so it may reuse any name (even "close"),
     // and on the same first line so error line numbers match the editor.
@@ -401,6 +438,38 @@ function inSandbox(
 }
 
 /** Runs onBar over every candle. */
+/**
+ * The host side of the script's `position`: the shared trade simulation, stepped bar by bar with
+ * what the script wanted, under the bot's settings (stop / target, protect profits, Deriv's limit,
+ * trading hours). Money doesn't change which trades happen, so the risk figures here are nominal.
+ */
+function simHost(candles: Candle[], params: Record<string, number>, context: ScriptContext): (arg: string) => string {
+  const m = context.multiplier ?? 0;
+  const hours = context.hours ?? null;
+  const sim = createPositionSim(candles, atrSeries(candles), {
+    initialBalance: context.account && context.account.equity > 0 ? context.account.equity : 10_000,
+    riskPercent: 1,
+    costPercent: 0,
+    atrMult: params.atr_mult ?? 2,
+    rr: params.rr ?? 0,
+    stopCap: m > 0 ? (price) => price / m : undefined,
+    trail: context.trail ?? null,
+    canOpen: hours ? (epoch) => inTradingHours(hours, new Date(epoch * 1000)) : undefined,
+  });
+  let next = 2;
+  const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+  return (arg) => {
+    const [i, want, prev, stop, target, restart] = JSON.parse(arg) as unknown[];
+    // Only the runner steps it, once per bar and in order; anything else just reads the state.
+    if (i === next && next < candles.length) {
+      const price = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null);
+      sim.step(next, Math.sign(num(want)), Math.sign(num(prev)), { stop: price(stop), target: price(target), restart: restart === true });
+      next++;
+    }
+    return JSON.stringify({ p: sim.position(), x: sim.lastExit() });
+  };
+}
+
 export function runScript(
   qjs: QuickJSWASMModule,
   code: string,
@@ -408,7 +477,7 @@ export function runScript(
   params: Record<string, number>,
   context: ScriptContext = BACKTEST_CONTEXT,
 ): ScriptRun {
-  const out = JSON.parse(inSandbox(qjs, code, candles, params, context, RUNNER)) as {
+  const out = JSON.parse(inSandbox(qjs, code, candles, params, context, RUNNER, {}, { __sim: simHost(candles, params, context) })) as {
     p: string;
     levels: Record<string, [number | null, number | null, number?]>;
     inputs: Record<string, number>;

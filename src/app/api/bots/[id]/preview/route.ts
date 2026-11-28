@@ -35,8 +35,8 @@ export const GET = withUser<{ params: { id: string } }>(async (user, _request, {
 
   let def;
   try {
-    // A script sees the same settings as live (protect profits, the Deriv limit, trading hours), so one
-    // that follows its own trade frees up for the next setup exactly when the preview's trade ends.
+    // A script sees the same settings as live (protect profits, the Deriv limit, trading hours), so its
+    // `position` is the preview's real trade on every candle, as it is live.
     def =
       bot.strategy.id === SCRIPT_STRATEGY_ID
         ? await scriptStrategy(bot.strategy.code ?? "", bot.name, {

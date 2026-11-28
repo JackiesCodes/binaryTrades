@@ -86,7 +86,7 @@ describe("Two-candle momentum script", () => {
     const held = runScript(qjs, code, c, P, open);
     expect(held.positions.at(-1)).toBe(1); // keep the open buy…
     expect(held.levels.size).toBe(0); // …and don't open (or restart) another
-    expect(held.logs.at(-1)).toContain("NO TRADE (buy signal, but a buy is still open (one trade at a time: waits for its stop or target))");
+    expect(held.logs.at(-1)).toContain("NO TRADE (buy signal, but a buy is still open (one trade at a time: waits for it to close))");
     // A sell setup while a buy is open at the broker: also waits (one trade at a time).
     const sellSetup = candles([[100, 99.5], [99.5, 98.5]]);
     const waits = runScript(qjs, code, sellSetup, P, open);
