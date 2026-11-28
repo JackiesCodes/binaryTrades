@@ -233,6 +233,7 @@ export async function openTrade(
         bot_id: bot.id,
         context: { contract_id: res.contract_id },
       });
+      if (res.adjusted) await log("info", `${bot.name}: ${res.adjusted}`, { user_id: userId, bot_id: bot.id });
       return { ok: true, trade };
     } catch (error) {
       const reason = `Deriv rejected the order: ${(error as Error).message}`;

@@ -43,6 +43,8 @@ export class DerivError extends Error {
   constructor(
     message: string,
     readonly code?: string,
+    /** The request field Deriv objected to, when it says (e.g. "stop_loss"). */
+    readonly field?: string,
   ) {
     super(message);
   }
@@ -90,8 +92,8 @@ class DerivSession {
       const waiter = id !== undefined ? this.pending.get(id) : undefined;
       if (!waiter) return;
       this.pending.delete(id!);
-      const error = msg.error as { message?: string; code?: string } | undefined;
-      if (error) waiter.reject(new DerivError(error.message ?? "Deriv API error", error.code));
+      const error = msg.error as { message?: string; code?: string; details?: { field?: string } } | undefined;
+      if (error) waiter.reject(new DerivError(error.message ?? "Deriv API error", error.code, error.details?.field));
       else waiter.resolve(msg);
     });
     const failAll = (err: Error) => {
@@ -252,27 +254,41 @@ export interface DerivOrder {
 export async function derivOpen(
   cred: DerivCredentials,
   order: DerivOrder,
-): Promise<{ contract_id: string; buy_price: number; entry_spot: number | null }> {
+): Promise<{ contract_id: string; buy_price: number; entry_spot: number | null; adjusted?: string | null }> {
   const round = (n: number) => Math.round(n * 100) / 100;
-  const limit_order: Json = {};
+  let limit_order: Record<string, number> = {};
   if (order.stopLossAmount) limit_order.stop_loss = round(Math.min(order.stopLossAmount, order.stake));
   if (order.takeProfitAmount) limit_order.take_profit = round(order.takeProfitAmount);
+  let adjusted: string | null = null;
 
   return withDeriv(cred, async (s) => {
-    const res = await s.send<{ buy: Json }>({
-      buy: 1,
-      price: round(order.stake),
-      parameters: {
-        amount: round(order.stake),
-        basis: "stake",
-        contract_type: order.side === "buy" ? "MULTUP" : "MULTDOWN",
-        currency: order.currency,
-        multiplier: order.multiplier,
-        // Deriv's current API names the market "underlying_symbol" ("symbol" is rejected).
-        underlying_symbol: order.symbol,
-        ...(Object.keys(limit_order).length ? { limit_order } : {}),
-      },
-    });
+    const buy = () =>
+      s.send<{ buy: Json }>({
+        buy: 1,
+        price: round(order.stake),
+        parameters: {
+          amount: round(order.stake),
+          basis: "stake",
+          contract_type: order.side === "buy" ? "MULTUP" : "MULTDOWN",
+          currency: order.currency,
+          multiplier: order.multiplier,
+          // Deriv's current API names the market "underlying_symbol" ("symbol" is rejected).
+          underlying_symbol: order.symbol,
+          ...(Object.keys(limit_order).length ? { limit_order } : {}),
+        },
+      });
+    let res: { buy: Json };
+    try {
+      res = await buy();
+    } catch (error) {
+      // Deriv caps a stop loss below the stake (it keeps its commission out of it) and can cap a take
+      // profit: when it names its limit, trade with that limit rather than lose the trade.
+      const fix = error instanceof DerivError ? limitFix(limit_order, error) : null;
+      if (!fix) throw error;
+      limit_order = fix.limit_order;
+      adjusted = fix.note;
+      res = await buy();
+    }
     const contractId = String(res.buy.contract_id);
     let entry: number | null = null;
     try {
@@ -284,8 +300,35 @@ export async function derivOpen(
     } catch {
       // Entry spot is cosmetic; the next sync fills it in.
     }
-    return { contract_id: contractId, buy_price: Number(res.buy.buy_price), entry_spot: entry };
+    return { contract_id: contractId, buy_price: Number(res.buy.buy_price), entry_spot: entry, adjusted };
   });
+}
+
+/**
+ * The order's stop loss / take profit brought within the limit a Deriv refusal names ("Enter an
+ * amount equal to or lower than 7.09."), or null when the refusal isn't about them.
+ */
+export function limitFix(
+  limit: Record<string, number>,
+  error: { message: string; field?: string },
+): { limit_order: Record<string, number>; note: string } | null {
+  const m = error.message.match(/(?:equal to or (?:lower|less) than|no more than|maximum(?: is| of)?|cannot exceed|can't exceed)\s*([\d,]*\.?\d+)/i);
+  const max = m ? Number(m[1]!.replace(/,/g, "")) : NaN;
+  if (!(max > 0)) return null;
+  const field =
+    error.field === "stop_loss" || error.field === "take_profit"
+      ? error.field
+      : limit.stop_loss !== undefined && max < limit.stop_loss
+        ? "stop_loss"
+        : limit.take_profit !== undefined && max < limit.take_profit
+          ? "take_profit"
+          : null;
+  if (!field || limit[field] === undefined || !(max < limit[field]!)) return null;
+  const label = field === "stop_loss" ? "stop loss" : "take profit";
+  return {
+    limit_order: { ...limit, [field]: max },
+    note: `Deriv allows a ${label} of at most ${max.toFixed(2)} on this trade (asked ${limit[field]!.toFixed(2)}), so it uses ${max.toFixed(2)}`,
+  };
 }
 
 export interface DerivCloseResult {
