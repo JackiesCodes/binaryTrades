@@ -219,6 +219,99 @@ function onBar(i) {
 `,
   },
   {
+    id: "two_candle_avg_move",
+    name: "Two-candle momentum · average-move stop & target",
+    description:
+      "Same entries as Two-candle momentum (two same-colour candles, the newer body bigger), one trade at a time, both directions. Stop and target are both set from the average % the two candles moved from open to close: target that % in the trade's direction, stop that % against it. With the bot's risk at Fixed $20, a stop loses $20 and a target wins $20.",
+    code: `// Two-Candle Momentum · Average-Move Stop & Target — one bot, both directions, one trade at a time.
+//
+// Entry (same as Two-Candle Momentum), on every closed candle:
+//   • the last two closed candles are both bullish (close > open) and the newer body is bigger → BUY
+//   • both bearish (close < open) and the newer body is bigger → SELL
+//   • anything else (mixed colours, a doji, or the newer body not bigger) → no trade
+//
+// Stop and target come from those two candles:
+//   move %   = (close − open) ÷ open × 100, for each of the two candles
+//   average  = (move % of candle 1 + move % of candle 2) ÷ 2
+//   BUY:  target = entry × (1 + average %)   stop = entry × (1 − average %)
+//   SELL: target = entry × (1 − average %)   stop = entry × (1 + average %)
+// e.g. candles +0.0407% and +0.0677% → average 0.0542%; BUY at 7,388.0 → target 7,392.0, stop 7,384.0.
+//
+// The bot's Risk setting decides the money: with "Fixed $" 20 every stop loses $20 and every
+// target wins $20 (stop and target are the same distance). Bigger candles → wider stop and target,
+// smaller size; smaller candles → tighter, bigger size. Risk per trade stays the same.
+//
+// Only ONE trade is ever open; new setups are ignored until it closes at its stop or target.
+// tp_multiple / sl_multiple scale the average (1 = exactly the average; 2 = twice as far).
+// direction: 0 = both ways (default), 1 = buys only, -1 = sells only.
+
+const direction = input("direction", 0);       // 0 = both ways · 1 = buys only · -1 = sells only
+const tpInput = input("tp_multiple", 1);       // target = average move × this
+const slInput = input("sl_multiple", 1);       // stop = average move × this
+
+// Bad settings must never stop the bot (a script error pauses it): fall back to safe values.
+const tpMultiple = isFinite(tpInput) && tpInput > 0 ? tpInput : 1;
+const slMultiple = isFinite(slInput) && slInput > 0 ? slInput : 1;
+const wantBuys = direction >= 0;
+const wantSells = direction <= 0;
+if (tpMultiple !== tpInput) console.log("tp_multiple must be above 0 — using " + tpMultiple);
+if (slMultiple !== slInput) console.log("sl_multiple must be above 0 — using " + slMultiple);
+
+function kind(k) {
+  if (!isFinite(open[k]) || !isFinite(close[k])) return "none";
+  return close[k] > open[k] ? "bull" : close[k] < open[k] ? "bear" : "doji";
+}
+const body = (k) => Math.abs(close[k] - open[k]);
+/** How far a candle moved from its open to its close, in % of the open (always positive). */
+const movePct = (k) => (Math.abs(close[k] - open[k]) / open[k]) * 100;
+
+function onBar(i) {
+  if (i < 1) return;
+  // position is the trade the system really holds (stops, targets and limits applied, live: the broker's).
+  const open_ = position.side === "long" ? "buy" : position.side === "short" ? "sell" : null;
+
+  const k1 = kind(i - 1);
+  const k2 = kind(i);
+  let signal = null;
+  let reason = "";
+  if (k1 === "bull" && k2 === "bull" && body(i) > body(i - 1)) signal = "buy";
+  else if (k1 === "bear" && k2 === "bear" && body(i) > body(i - 1)) signal = "sell";
+  else if (k1 === "doji" || k2 === "doji") reason = "a doji";
+  else if (k1 !== k2) reason = "mixed colours";
+  else reason = "candle 2 body not bigger";
+
+  if (signal === "buy" && !wantBuys) { reason = "buy signal, but this bot only sells"; signal = null; }
+  if (signal === "sell" && !wantSells) { reason = "sell signal, but this bot only buys"; signal = null; }
+  if (signal && open_) { reason = signal + " signal, but a " + open_ + " is still open (one trade at a time)"; signal = null; }
+  if (signal && !canOpen(i)) { reason = signal + " signal, but outside the bot's trading hours"; signal = null; }
+
+  const m1 = movePct(i - 1);
+  const m2 = movePct(i);
+  const avg = (m1 + m2) / 2;
+  const latest = live && i === bars.length - 1;
+  if (latest) {
+    console.log(
+      new Date(time[i] * 1000).toISOString() + " · candle 1 " + k1 + " " + m1.toFixed(4) + "% · candle 2 " + k2 + " " + m2.toFixed(4) +
+        "% · average " + avg.toFixed(4) + "% · " + (signal ? signal.toUpperCase() : "NO TRADE (" + reason + ")"),
+    );
+  }
+
+  if (signal) {
+    const entry = close[i]; // the next candle opens here (live: the current price)
+    const dir = signal === "buy" ? 1 : -1;
+    const target = entry * (1 + (dir * avg * tpMultiple) / 100);
+    const stop = entry * (1 - (dir * avg * slMultiple) / 100);
+    if (!(stop > 0) || !(target > 0) || stop === entry || target === entry) return open_ || "close";
+    if (latest) console.log("  entry " + entry.toFixed(5) + " · stop " + stop.toFixed(5) + " · target " + target.toFixed(5));
+    // restart: a fresh trade even when the last one in this direction just ended.
+    return { action: signal, stop, target, restart: true };
+  }
+  // Keep an open trade as it is (the system closes it at its stop or target); otherwise stay flat.
+  return open_ || "close";
+}
+`,
+  },
+  {
     id: "blank",
     name: "Blank script",
     description: "Start from scratch.",
