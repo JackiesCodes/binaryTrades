@@ -501,6 +501,34 @@ describe("Deriv credentials", () => {
     }
   });
 
+  it("a Deriv market missing from the table: asks Deriv which multipliers it allows, then sizes the trade", async () => {
+    const original = { open: deps.derivOpen, mult: deps.derivMultipliers };
+    const orders: Array<{ multiplier: number; stake: number }> = [];
+    let asked = 0;
+    deps.derivMultipliers = async () => {
+      asked++;
+      return [10, 25, 50];
+    };
+    deps.derivOpen = async (cred, order) => {
+      orders.push({ multiplier: order.multiplier, stake: order.stake });
+      return original.open(cred, order);
+    };
+    try {
+      const demo = await derivAccount("anymkt", true, 1000);
+      const bot = makeBot({ broker_account_id: demo.id, symbol: "frxEURGBP", data_symbol: "frxEURGBP", deriv_multiplier: 0, risk_amount: 20 });
+      await getStore().bots.insert(bot);
+      // Stop 0.011 from 1.1: ×50 closes 0.022 away (0.9 × that fits), so Automatic picks ×50.
+      expect((await processSignal({ bot, source: "tradingview", action: "buy", price: 1.1, sl: 1.089 })).status).toBe("accepted");
+      expect(asked).toBe(1);
+      expect(orders[0]!.multiplier).toBe(50);
+      // $20 over a 1% stop at ×50 → $40 stake.
+      expect(orders[0]!.stake).toBeCloseTo(40, 6);
+    } finally {
+      deps.derivOpen = original.open;
+      deps.derivMultipliers = original.mult;
+    }
+  });
+
   it("two-candle momentum template: one buy with its own stop / target, then holds it (no close, no second buy)", async () => {
     const { SCRIPT_TEMPLATES } = await import("@/lib/strategies/script-templates");
     const code = SCRIPT_TEMPLATES.find((t) => t.id === "two_candle_momentum")!.code;

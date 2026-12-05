@@ -5,10 +5,10 @@ import { jsonError } from "@/lib/http";
 import { getStrategy } from "@/lib/strategies";
 import { runBacktest } from "@/lib/strategies/backtest";
 import { SCRIPT_STRATEGY_ID, ScriptError, scriptStrategy } from "@/lib/strategies/script";
-import { botCandles } from "@/lib/trading/engine";
+import { botCandles, marketMultipliers } from "@/lib/trading/engine";
 import { inTradingHours } from "@/lib/trading/hours";
 import { forUser } from "@/lib/trading/store";
-import { allowedMultipliers, isAutoMultiplier, roomMultiplier, symbolLabel } from "@/lib/trading/symbols";
+import { isAutoMultiplier, roomMultiplier, symbolLabel } from "@/lib/trading/symbols";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -31,7 +31,8 @@ export const GET = withUser<{ params: { id: string } }>(async (user, _request, {
   const hours = bot.trading_hours ?? null;
   // Deriv: a multiplier trade can't lose more than its stake, so it closes price ÷ multiplier away
   // even when the bot's stop is further. Show that, as the live bot would trade.
-  const multiplier = broker?.kind === "deriv" ? roomMultiplier(bot.symbol, bot.deriv_multiplier) : null;
+  const allowed = broker?.kind === "deriv" ? await marketMultipliers(bot.symbol) : null;
+  const multiplier = broker?.kind === "deriv" ? roomMultiplier(bot.symbol, bot.deriv_multiplier, allowed) : null;
 
   let def;
   try {
@@ -88,7 +89,7 @@ export const GET = withUser<{ params: { id: string } }>(async (user, _request, {
     const cap = lastBar.close / multiplier;
     if (Number.isFinite(want) && want > cap * 1.001) {
       const suggest = Math.floor(cap * 0.8 * 100) / 100;
-      const lowest = Math.min(...(allowedMultipliers(bot.symbol) ?? [multiplier]));
+      const lowest = Math.min(...(allowed ?? [multiplier]));
       warning =
         `Deriv closes a trade once it has lost the money put into it. On ${symbolLabel(bot.data_symbol)} that happens about ${cap.toFixed(2)} ` +
         `from the entry — before this bot's ${want} stop — so trades close there and lose less than the bot's risk. ` +

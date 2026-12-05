@@ -1,6 +1,6 @@
 import "server-only";
 
-import { derivCandles, derivClose, derivOpen, derivSnapshot, type Candle, type DerivCredentials } from "@/lib/brokers/deriv";
+import { derivCandles, derivClose, derivMultipliers, derivOpen, derivSnapshot, type Candle, type DerivCredentials } from "@/lib/brokers/deriv";
 import { checkPriceAlerts, fetchRecentCandles } from "@/lib/markets/server-alerts";
 import { decryptSecret } from "@/lib/secrets";
 import { atrSeries, getStrategy } from "@/lib/strategies";
@@ -8,7 +8,7 @@ import { resolveLevels } from "@/lib/strategies/backtest";
 import { SCRIPT_STRATEGY_ID, scriptStrategy, type ScriptContext } from "@/lib/strategies/script";
 import { activeChallenge, advanceBookState, checkRisk, derivStake } from "@/lib/trading/risk";
 import { dayKey, forUser, getSettings, getStore, log, newId, nowIso, updateSettings } from "@/lib/trading/store";
-import { isAutoMultiplier, roomMultiplier, tradeMultiplier } from "@/lib/trading/symbols";
+import { allowedMultipliers, isAutoMultiplier, roomMultiplier, tradeMultiplier } from "@/lib/trading/symbols";
 import type { Book, Bot, BrokerAccount, Challenge, Side, Signal, SignalAction, Trade } from "@/lib/trading/types";
 import { hoursLabel, inTradingHours } from "@/lib/trading/hours";
 import { trailStep } from "@/lib/trading/trail";
@@ -20,6 +20,7 @@ export const deps = {
   derivOpen,
   derivClose,
   derivSnapshot,
+  derivMultipliers,
   checkPriceAlerts: () => checkPriceAlerts(fetchRecentCandles, alertTrade),
 };
 
@@ -195,7 +196,9 @@ export async function openTrade(
     // (Step Index has no ×100): trade with the nearest one it allows. The risk in money stays
     // the same, because the stake is sized from the multiplier.
     // Automatic trade size: the multiplier is chosen per trade so the bot's stop and risk work as set.
-    const multiplier = tradeMultiplier(bot.symbol, bot.deriv_multiplier, price, stopDistance);
+    // Markets missing from our table: ask Deriv which multipliers it allows (cached), so any pair works.
+    const allowed = await marketMultipliers(bot.symbol);
+    const multiplier = tradeMultiplier(bot.symbol, bot.deriv_multiplier, price, stopDistance, allowed);
     if (!isAutoMultiplier(bot.deriv_multiplier) && multiplier !== bot.deriv_multiplier) {
       await store.bots.update(bot.id, { deriv_multiplier: multiplier });
       await log("info", `${bot.name}: Deriv doesn't allow ×${bot.deriv_multiplier} on ${bot.symbol}, using ×${multiplier}`, { user_id: userId, bot_id: bot.id });
@@ -672,6 +675,11 @@ export async function syncDerivAccount(broker: BrokerAccount): Promise<void> {
 }
 
 /** What a script sees about its live account and position. */
+/** The multipliers Deriv allows on a market: our table, else Deriv itself (cached), else null. */
+export async function marketMultipliers(symbol: string): Promise<readonly number[] | null> {
+  return allowedMultipliers(symbol) ?? (await deps.derivMultipliers(symbol).catch(() => null));
+}
+
 export async function scriptContext(bot: Bot): Promise<ScriptContext> {
   const store = forUser(bot.user_id);
   const broker = bot.broker_account_id ? await store.brokers.get(bot.broker_account_id) : null;
@@ -683,7 +691,7 @@ export async function scriptContext(bot: Bot): Promise<ScriptContext> {
       : null,
     broker_position: open ? { side: open.side, entry: open.entry_price, size: open.size, pnl: open.pnl } : null,
     trail: bot.trail ?? null,
-    multiplier: broker?.kind === "deriv" ? roomMultiplier(bot.symbol, bot.deriv_multiplier) : null,
+    multiplier: broker?.kind === "deriv" ? roomMultiplier(bot.symbol, bot.deriv_multiplier, await marketMultipliers(bot.symbol)) : null,
     hours: bot.trading_hours ?? null,
   };
 }

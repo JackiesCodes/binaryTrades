@@ -26,3 +26,20 @@ describe("Automatic trade size on Deriv", () => {
     expect(tradeSizeLabel(750)).toBe("×750");
   });
 });
+
+describe("any market", () => {
+  it("knows every market in the list (checked against Deriv)", async () => {
+    const { DATA_SYMBOLS, allowedMultipliers } = await import("@/lib/trading/symbols");
+    for (const d of DATA_SYMBOLS) expect(allowedMultipliers(d.value), d.value).not.toBeNull();
+    // Boom / Crash 300 have their own, much lower range.
+    expect(tradeMultiplier("BOOM300N", AUTO_MULTIPLIER, 3000, 20)).toBe(100);
+    expect(roomMultiplier("CRASH300N", AUTO_MULTIPLIER)).toBe(20);
+  });
+
+  it("a market missing from the table uses the list Deriv gives", () => {
+    const fromDeriv = [10, 25, 50];
+    expect(tradeMultiplier("frxEURGBP", AUTO_MULTIPLIER, 0.85, 0.002, fromDeriv)).toBe(50); // 0.002 ≤ 0.9 × 0.85/50
+    expect(tradeMultiplier("frxEURGBP", AUTO_MULTIPLIER, 0.85, 0.05, fromDeriv)).toBe(10);
+    expect(roomMultiplier("frxEURGBP", AUTO_MULTIPLIER, fromDeriv)).toBe(10);
+  });
+});

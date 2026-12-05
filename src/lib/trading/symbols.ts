@@ -54,8 +54,8 @@ export function symbolLabel(dataSymbol: string): string {
 }
 
 /**
- * Multipliers Deriv accepts for each market (from Deriv's contracts_for, checked Nov 2026).
- * Markets not listed here aren't checked; Deriv itself still validates the order.
+ * Multipliers Deriv accepts for each market (from Deriv's contracts_for, checked Dec 2026).
+ * For markets not listed here the engine asks Deriv (derivMultipliers) before trading.
  */
 export const DERIV_MULTIPLIERS: Record<string, readonly number[]> = {
   stpRNG: [750, 2000, 3500, 5500, 7500],
@@ -65,6 +65,7 @@ export const DERIV_MULTIPLIERS: Record<string, readonly number[]> = {
   frxGBPUSD: [100, 200, 300, 500, 800],
   frxUSDJPY: [100, 200, 300, 500, 800],
   frxAUDUSD: [100, 200, 300, 500, 800],
+  frxUSDCAD: [100, 200, 300, 500, 800],
   cryBTCUSD: [100, 200, 300, 500, 800],
   cryETHUSD: [100, 200, 300, 500, 800],
   R_75: [50, 100, 200, 300, 500],
@@ -81,6 +82,8 @@ export const DERIV_MULTIPLIERS: Record<string, readonly number[]> = {
   CRASH1000: [100, 200, 300, 400, 500],
   BOOM500: [100, 150, 200, 300, 400],
   CRASH500: [100, 150, 200, 300, 400],
+  BOOM300N: [20, 40, 60, 80, 100],
+  CRASH300N: [20, 40, 60, 80, 100],
   JD10: [100, 200, 300, 500, 1000],
 };
 
@@ -93,8 +96,7 @@ export function allowedMultipliers(symbol: string): readonly number[] | null {
  * A multiplier Deriv accepts on this market: the one asked for when it's allowed (or the market
  * is unknown), otherwise the allowed value closest to it (e.g. ×100 on Step Index → ×750).
  */
-export function validMultiplier(symbol: string, wanted: number): number {
-  const allowed = allowedMultipliers(symbol);
+export function validMultiplier(symbol: string, wanted: number, allowed = allowedMultipliers(symbol)): number {
   if (!allowed || allowed.includes(wanted)) return wanted;
   return allowed.reduce((best, m) => (Math.abs(m - wanted) < Math.abs(best - wanted) ? m : best), allowed[0]!);
 }
@@ -125,9 +127,14 @@ const ROOM_MARGIN = 0.9;
  * one whose stake limit (price ÷ multiplier) still leaves room for the stop — the smallest stake for
  * the same risk — or, if none does, the lowest (the most room Deriv gives on this market).
  */
-export function tradeMultiplier(symbol: string, setting: number, price: number | null | undefined, stopDistance: number | null | undefined): number {
-  if (!isAutoMultiplier(setting)) return validMultiplier(symbol, setting);
-  const allowed = allowedMultipliers(symbol);
+export function tradeMultiplier(
+  symbol: string,
+  setting: number,
+  price: number | null | undefined,
+  stopDistance: number | null | undefined,
+  allowed: readonly number[] | null = allowedMultipliers(symbol),
+): number {
+  if (!isAutoMultiplier(setting)) return validMultiplier(symbol, setting, allowed);
   if (!allowed) return defaultMultiplier(symbol);
   const lowest = Math.min(...allowed);
   if (!(price && price > 0 && stopDistance && stopDistance > 0)) return lowest;
@@ -136,9 +143,8 @@ export function tradeMultiplier(symbol: string, setting: number, price: number |
 }
 
 /** The multiplier that sets the furthest a stop can be on this market: automatic → the lowest Deriv allows. */
-export function roomMultiplier(symbol: string, setting: number): number {
-  if (!isAutoMultiplier(setting)) return validMultiplier(symbol, setting);
-  const allowed = allowedMultipliers(symbol);
+export function roomMultiplier(symbol: string, setting: number, allowed: readonly number[] | null = allowedMultipliers(symbol)): number {
+  if (!isAutoMultiplier(setting)) return validMultiplier(symbol, setting, allowed);
   return allowed ? Math.min(...allowed) : defaultMultiplier(symbol);
 }
 

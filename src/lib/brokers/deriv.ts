@@ -392,6 +392,29 @@ export interface Candle {
 
 export const DERIV_GRANULARITIES = [60, 120, 180, 300, 600, 900, 1800, 3600, 7200, 14400, 28800, 86400] as const;
 
+const multiplierCache = new Map<string, { at: number; values: number[] | null }>();
+
+/**
+ * The multipliers Deriv allows on a market, from its public contracts_for (cached for 12 hours),
+ * or null when the market has no multiplier contracts.
+ */
+export async function derivMultipliers(symbol: string): Promise<number[] | null> {
+  const hit = multiplierCache.get(symbol);
+  if (hit && Date.now() - hit.at < 12 * 3600_000) return hit.values;
+  const res = await withDeriv(null, (s) => s.send<{ contracts_for: { available: Json[] } }>({ contracts_for: symbol }));
+  const values = [
+    ...new Set(
+      res.contracts_for.available
+        .filter((c) => /^MULT/.test(String(c.contract_type)) && Array.isArray(c.multiplier_range))
+        .flatMap((c) => (c.multiplier_range as unknown[]).map(Number))
+        .filter((m) => Number.isFinite(m) && m > 0),
+    ),
+  ].sort((a, b) => a - b);
+  const out = values.length ? values : null;
+  multiplierCache.set(symbol, { at: Date.now(), values: out });
+  return out;
+}
+
 /** Deriv returns at most this many candles per request; longer histories are fetched page by page. */
 const CANDLES_PER_REQUEST = 1000;
 
