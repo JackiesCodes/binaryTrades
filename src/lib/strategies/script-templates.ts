@@ -222,7 +222,7 @@ function onBar(i) {
     id: "two_candle_avg_move",
     name: "Two-candle momentum · average-move stop & target",
     description:
-      "Same entries as Two-candle momentum (two same-colour candles, the newer body bigger), one trade at a time, both directions. Stop and target are both set from the average % the two candles moved from open to close: target that % in the trade's direction, stop that % against it. With the bot's risk at Fixed $20, a stop loses $20 and a target wins $20.",
+      "Same entries as Two-candle momentum (two same-colour candles, the newer body bigger), one trade at a time, both directions. Stop and target are both set from the average % the two candles moved from open to close: target that % in the trade's direction, stop that % against it. With the bot's risk at Fixed $20, a stop loses $20 and a target wins $20. Optional: opposite = 1 trades against the signal; min_move skips setups whose stop is closer than that %.",
     code: `// Two-Candle Momentum · Average-Move Stop & Target — one bot, both directions, one trade at a time.
 //
 // Entry (same as Two-Candle Momentum), on every closed candle:
@@ -244,10 +244,16 @@ function onBar(i) {
 // Only ONE trade is ever open; new setups are ignored until it closes at its stop or target.
 // tp_multiple / sl_multiple scale the average (1 = exactly the average; 2 = twice as far).
 // direction: 0 = both ways (default), 1 = buys only, -1 = sells only.
+// opposite: 1 = trade AGAINST the signal (two bullish candles → SELL, two bearish → BUY); 0 = normal.
+//   Stop and target stay the same distances, just on the other side.
+// min_move: skip setups whose stop would be closer than this % from the entry (0 = never skip).
+//   e.g. 0.3 on Volatility 100: a stop needs room of at least 0.3% of the price.
 
 const direction = input("direction", 0);       // 0 = both ways · 1 = buys only · -1 = sells only
 const tpInput = input("tp_multiple", 1);       // target = average move × this
 const slInput = input("sl_multiple", 1);       // stop = average move × this
+const opposite = input("opposite", 0);         // 1 = trade against the signal
+const minMove = input("min_move", 0);          // skip when the stop is closer than this %
 
 // Bad settings must never stop the bot (a script error pauses it): fall back to safe values.
 const tpMultiple = isFinite(tpInput) && tpInput > 0 ? tpInput : 1;
@@ -279,6 +285,7 @@ function onBar(i) {
   else if (k1 === "doji" || k2 === "doji") reason = "a doji";
   else if (k1 !== k2) reason = "mixed colours";
   else reason = "candle 2 body not bigger";
+  if (signal && opposite === 1) signal = signal === "buy" ? "sell" : "buy"; // opposite entry
 
   if (signal === "buy" && !wantBuys) { reason = "buy signal, but this bot only sells"; signal = null; }
   if (signal === "sell" && !wantSells) { reason = "sell signal, but this bot only buys"; signal = null; }
@@ -288,6 +295,9 @@ function onBar(i) {
   const m1 = movePct(i - 1);
   const m2 = movePct(i);
   const avg = (m1 + m2) / 2;
+  if (signal && isFinite(minMove) && minMove > 0 && avg * slMultiple < minMove) {
+    reason = signal + " signal, but the stop would be closer than " + minMove + "%"; signal = null;
+  }
   const latest = live && i === bars.length - 1;
   if (latest) {
     console.log(

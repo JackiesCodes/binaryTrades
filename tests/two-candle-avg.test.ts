@@ -18,7 +18,7 @@ const candles = (oc: Array<[number, number, number?, number?]>): Candle[] =>
 
 describe("Two-candle momentum · average-move stop & target", () => {
   it("is a valid script with its inputs", async () => {
-    expect((await checkScript(code)).inputs).toEqual({ direction: 0, tp_multiple: 1, sl_multiple: 1 });
+    expect((await checkScript(code)).inputs).toEqual({ direction: 0, tp_multiple: 1, sl_multiple: 1, opposite: 0, min_move: 0 });
   });
 
   it("BUY: target and stop are the average % move of the two candles, from the entry (the worked example)", () => {
@@ -76,5 +76,22 @@ describe("Two-candle momentum · average-move stop & target", () => {
     const res = runBacktest(bars, def, {}, { initialBalance: 10_000, riskPercent: 1, riskAmount: 20, costPercent: 0, timeframe: 900 });
     const pnls = res.trades.map((t) => Math.round(t.pnl * 100) / 100);
     expect(pnls).toEqual([20, -20, 20, -20, 20, -20]);
+  });
+
+  it("opposite = 1 trades against the signal, with the same distances on the other side", () => {
+    const c = candles([[7380, 7383], [7383, 7388]]); // two bullish candles: normally a BUY
+    const normal = runScript(qjs, code, c, {});
+    const flipped = runScript(qjs, code, c, { opposite: 1 });
+    expect(flipped.positions[1]).toBe(-1);
+    const n = normal.levels.get(1)!, f = flipped.levels.get(1)!;
+    expect(f.target).toBeCloseTo(n.stop!, 9); // SELL target where the BUY's stop was
+    expect(f.stop).toBeCloseTo(n.target!, 9);
+  });
+
+  it("min_move skips setups whose stop would be too close", () => {
+    const c = candles([[7380, 7383], [7383, 7388]]); // average move ~0.0542%
+    expect(runScript(qjs, code, c, { min_move: 0.05 }).positions[1]).toBe(1);
+    expect(runScript(qjs, code, c, { min_move: 0.06 }).levels.size).toBe(0);
+    expect(runScript(qjs, code, c, { min_move: 0.06, sl_multiple: 2 }).positions[1]).toBe(1); // stop 2× the average
   });
 });
