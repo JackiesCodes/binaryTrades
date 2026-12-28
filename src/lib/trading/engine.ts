@@ -1,8 +1,9 @@
 import "server-only";
 
+import { ADAPTERS, isApiBrokerKind, type ApiCredentials, type BrokerAdapter } from "@/lib/brokers/api";
 import { derivCandles, derivClose, derivMultipliers, derivOpen, derivSnapshot, type Candle, type DerivCredentials } from "@/lib/brokers/deriv";
 import { checkPriceAlerts, fetchRecentCandles } from "@/lib/markets/server-alerts";
-import { decryptSecret } from "@/lib/secrets";
+import { decryptSecret, encryptSecret } from "@/lib/secrets";
 import { atrSeries, getStrategy } from "@/lib/strategies";
 import { resolveLevels } from "@/lib/strategies/backtest";
 import { SCRIPT_STRATEGY_ID, scriptStrategy, type ScriptContext } from "@/lib/strategies/script";
@@ -21,6 +22,8 @@ export const deps = {
   derivClose,
   derivSnapshot,
   derivMultipliers,
+  /** The adapter that talks to an API broker (OANDA, Bybit, cTrader, ...). */
+  apiAdapter: (kind: BrokerAccount["kind"]): BrokerAdapter => ADAPTERS[kind as keyof typeof ADAPTERS],
   checkPriceAlerts: () => checkPriceAlerts(fetchRecentCandles, alertTrade),
 };
 
@@ -58,6 +61,21 @@ export function derivCredentials(broker: BrokerAccount): DerivCredentials {
     throw new Error(`${broker.label} needs reconnecting with a Deriv token and App ID`);
   }
   return { token: decryptSecret(broker.encrypted_token), appId: broker.app_id, accountId: broker.login };
+}
+
+/** Whether a broker account is reached over the broker's own API (no bridge or terminal needed). */
+export function isApiBroker(broker: Pick<BrokerAccount, "kind">): boolean {
+  return isApiBrokerKind(broker.kind);
+}
+
+/** Decrypted credentials of an API broker account. */
+export function apiCredentials(broker: BrokerAccount): ApiCredentials {
+  if (!broker.encrypted_token) throw new Error(`${broker.label} needs reconnecting`);
+  return JSON.parse(decryptSecret(broker.encrypted_token)) as ApiCredentials;
+}
+
+export function encryptCredentials(c: ApiCredentials): string {
+  return encryptSecret(JSON.stringify(c));
 }
 
 /** Real or demo money is decided by the broker account, never by a setting in binaryTrades. */
@@ -154,7 +172,10 @@ export async function openTrade(
   }
 
   const dir = req.side === "buy" ? 1 : -1;
-  const price = req.price ?? (await latestPrice(bot.data_symbol));
+  const api = isApiBroker(broker) ? deps.apiAdapter(broker.kind) : null;
+  const price =
+    req.price ??
+    (api ? await api.price(apiCredentials(broker), bot.symbol).catch(() => latestPrice(bot.data_symbol)) : await latestPrice(bot.data_symbol));
   let sl = req.sl ?? null;
   let tp = req.tp ?? null;
   if (price && sl === null && req.stopDistance) sl = price - dir * req.stopDistance;
@@ -174,7 +195,7 @@ export async function openTrade(
     data_symbol: bot.data_symbol,
     side: req.side,
     size: 0,
-    size_unit: broker.kind === "deriv" ? "stake" : "lots",
+    size_unit: broker.kind === "deriv" ? "stake" : api ? api.sizeUnit : "lots",
     entry_price: price ?? null,
     current_price: price ?? null,
     sl,
@@ -241,6 +262,41 @@ export async function openTrade(
       return { ok: true, trade };
     } catch (error) {
       const reason = `Deriv rejected the order: ${(error as Error).message}`;
+      await store.trades.insert({ ...base, status: "rejected", close_reason: reason, closed_at: nowIso() });
+      await log("error", reason, { user_id: userId, bot_id: bot.id });
+      return { ok: false, reason };
+    }
+  }
+
+  if (api) {
+    // Straight to the broker's API: it sizes the trade from the risk and the stop, and holds the stop and target.
+    if (sl === null) {
+      const reason = "This bot gave no stop loss, and trades are sized from the stop — give the strategy a stop";
+      await store.trades.insert({ ...base, status: "rejected", close_reason: reason, closed_at: nowIso() });
+      return { ok: false, reason };
+    }
+    try {
+      const res = await api.open(apiCredentials(broker), {
+        symbol: bot.symbol,
+        side: req.side,
+        riskMoney: Number(decision.riskAmount.toFixed(2)),
+        sl,
+        tp,
+        comment: `bt:${base.id.slice(0, 8)}`,
+        magic: bot.magic,
+      });
+      const trade: Trade = { ...base, status: "open", size: res.size, broker_ref: res.ref, entry_price: res.entry ?? price ?? null };
+      await store.trades.insert(trade);
+      await log("trade", `${api.name.toUpperCase()} ${req.side.toUpperCase()} ${bot.symbol} ${res.size} ${api.sizeUnit}`, {
+        user_id: userId,
+        bot_id: bot.id,
+        context: { ref: res.ref },
+      });
+      if (res.note) await log("info", `${bot.name}: ${res.note}`, { user_id: userId, bot_id: bot.id });
+      return { ok: true, trade };
+    } catch (error) {
+      const why = (error as Error).message.replace(/^(OANDA|Bybit|Binance|MetaApi|TradeLocker|cTrader):\s*/, "");
+      const reason = `${api.name} rejected the order: ${why}`;
       await store.trades.insert({ ...base, status: "rejected", close_reason: reason, closed_at: nowIso() });
       await log("error", reason, { user_id: userId, bot_id: bot.id });
       return { ok: false, reason };
@@ -362,6 +418,27 @@ export async function closeTrade(trade: Trade, reason: string): Promise<Trade> {
       closed_at: nowIso(),
     });
     await log("trade", `DERIV close ${trade.symbol} ${pnl >= 0 ? "+" : ""}${pnl.toFixed(2)} (${reason})`, {
+      user_id: userId,
+      bot_id: trade.bot_id,
+    });
+    return closed!;
+  }
+
+  if (isApiBroker(broker)) {
+    const api = deps.apiAdapter(broker.kind);
+    if (trade.status === "pending" || !trade.broker_ref) {
+      return (await store.trades.update(trade.id, { status: "rejected", close_reason: `Cancelled: ${reason}`, closed_at: nowIso() }))!;
+    }
+    const res = await api.close(apiCredentials(broker), { ref: trade.broker_ref, symbol: trade.symbol, side: trade.side, size: trade.size, opened_at: trade.opened_at });
+    const pnl = res.pnl ?? trade.pnl;
+    const closed = await store.trades.update(trade.id, {
+      status: "closed",
+      pnl,
+      exit_price: res.exit ?? trade.current_price,
+      close_reason: reason,
+      closed_at: nowIso(),
+    });
+    await log("trade", `${api.name.toUpperCase()} close ${trade.symbol} ${pnl >= 0 ? "+" : ""}${pnl.toFixed(2)} (${reason})`, {
       user_id: userId,
       bot_id: trade.bot_id,
     });
@@ -674,6 +751,98 @@ export async function syncDerivAccount(broker: BrokerAccount): Promise<void> {
   }
 }
 
+/**
+ * Every minute for API brokers: balance, equity and open positions from the broker. Trades that are
+ * gone were closed there (stop, target or by hand) and get their result; positions binaryTrades
+ * didn't open show up as external trades, like on Deriv and MT5.
+ */
+export async function syncApiAccount(broker: BrokerAccount): Promise<void> {
+  const store = forUser(broker.user_id);
+  const api = deps.apiAdapter(broker.kind);
+  try {
+    let creds = apiCredentials(broker);
+    const renewed = await api.refresh?.(creds).catch(() => null);
+    if (renewed) {
+      creds = renewed;
+      await store.brokers.update(broker.id, { encrypted_token: encryptCredentials(renewed) });
+    }
+    const snap = await api.snapshot(creds);
+    await store.brokers.update(broker.id, {
+      balance: snap.account.balance,
+      equity: snap.account.equity,
+      currency: snap.account.currency,
+      status: "connected",
+      error: null,
+      last_sync_at: nowIso(),
+    });
+    const tracked = await activeTrades(broker.user_id, { broker_account_id: broker.id });
+    const live = new Map(snap.positions.map((p) => [p.ref, p]));
+    for (const trade of tracked) {
+      if (trade.status !== "open" || !trade.broker_ref) continue;
+      const p = live.get(trade.broker_ref);
+      if (p) {
+        await store.trades.update(trade.id, {
+          pnl: p.pnl,
+          current_price: p.current ?? trade.current_price,
+          entry_price: trade.entry_price ?? p.entry,
+          size: p.size || trade.size,
+          ...(trade.external ? { sl: p.sl, tp: p.tp } : {}),
+        });
+        continue;
+      }
+      const res = await api
+        .closedResult(creds, { ref: trade.broker_ref, symbol: trade.symbol, side: trade.side, size: trade.size, opened_at: trade.opened_at })
+        .catch(() => null);
+      // Not in the history yet: wait for the next sync, unless it's been gone a while.
+      if (!res && Date.now() - Date.parse(trade.opened_at) < 10 * 60_000) continue;
+      const pnl = res?.pnl ?? trade.pnl;
+      await store.trades.update(trade.id, {
+        status: "closed",
+        pnl,
+        exit_price: res?.exit ?? trade.current_price,
+        closed_at: nowIso(),
+        close_reason: trade.close_reason ?? `Closed at ${api.name} (stop/target or by hand)`,
+      });
+      await log("trade", `${api.name.toUpperCase()} closed ${trade.symbol} ${pnl >= 0 ? "+" : ""}${pnl.toFixed(2)}`, {
+        user_id: broker.user_id,
+        bot_id: trade.bot_id,
+      });
+    }
+    const known = new Set(tracked.map((t) => t.broker_ref));
+    for (const p of snap.positions) {
+      if (known.has(p.ref)) continue;
+      await store.trades.insert({
+        id: newId(),
+        user_id: broker.user_id,
+        bot_id: null,
+        broker_account_id: broker.id,
+        book: bookOf(broker),
+        symbol: p.symbol,
+        data_symbol: p.symbol,
+        side: p.side,
+        size: p.size,
+        size_unit: api.sizeUnit,
+        entry_price: p.entry,
+        current_price: p.current,
+        sl: p.sl,
+        tp: p.tp,
+        risk_amount: 0,
+        pnl: p.pnl,
+        status: "open",
+        broker_ref: p.ref,
+        magic: null,
+        external: true,
+        close_reason: null,
+        exit_price: null,
+        opened_at: nowIso(),
+        closed_at: null,
+      });
+    }
+  } catch (error) {
+    await store.brokers.update(broker.id, { status: "error", error: (error as Error).message.slice(0, 300), last_sync_at: nowIso() });
+  }
+}
+
 /** What a script sees about its live account and position. */
 /** The multipliers Deriv allows on a market: our table, else Deriv itself (cached), else null. */
 export async function marketMultipliers(symbol: string): Promise<readonly number[] | null> {
@@ -703,6 +872,13 @@ export async function scriptContext(bot: Bot): Promise<ScriptContext> {
 export async function botCandles(bot: Bot, count = 400): Promise<Candle[] | null> {
   if (bot.price_source === "broker" && bot.broker_account_id) {
     const broker = await forUser(bot.user_id).brokers.get(bot.broker_account_id);
+    if (broker && isApiBroker(broker)) {
+      const key = `${broker.id}|${bot.symbol}`;
+      const candles = await sharedCandles(key, bot.timeframe, count, () =>
+        deps.apiAdapter(broker.kind).candles(apiCredentials(broker), bot.symbol, bot.timeframe, count + 5),
+      );
+      return closedCandles(candles, bot.timeframe);
+    }
     if (broker?.kind === "mt5") {
       const data = await getStore().market_data.get(marketDataId(broker.id, bot.symbol, bot.timeframe));
       if (!data?.bars.length) return null;
@@ -720,13 +896,13 @@ export async function botCandles(bot: Bot, count = 400): Promise<Candle[] | null
 const candleCache = new Map<string, { at: number; candles: Promise<Candle[]> }>();
 const CANDLE_CACHE_MS = 15_000;
 
-function sharedCandles(symbol: string, timeframe: number, count: number): Promise<Candle[]> {
+function sharedCandles(symbol: string, timeframe: number, count: number, load?: () => Promise<Candle[]>): Promise<Candle[]> {
   const key = `${symbol}|${timeframe}|${count}`;
   const now = Date.now();
   const hit = candleCache.get(key);
   if (hit && now - hit.at < CANDLE_CACHE_MS) return hit.candles;
   for (const [k, v] of candleCache) if (now - v.at >= CANDLE_CACHE_MS) candleCache.delete(k);
-  const candles = deps.candles(symbol, timeframe, count);
+  const candles = load ? load() : deps.candles(symbol, timeframe, count);
   candleCache.set(key, { at: now, candles });
   candles.catch(() => candleCache.delete(key)); // a failed download isn't shared
   return candles;
@@ -913,6 +1089,7 @@ export async function tickUser(userId: string): Promise<Record<string, string>> 
 
   for (const broker of await store.brokers.all()) {
     if (broker.kind === "deriv") await syncDerivAccount(broker);
+    else if (isApiBroker(broker)) await syncApiAccount(broker);
     else if (broker.status === "connected" && broker.last_sync_at && Date.now() - Date.parse(broker.last_sync_at) > 120_000) {
       await store.brokers.update(broker.id, { status: "waiting", error: "MT5 bridge has not checked in for 2 minutes" });
     }

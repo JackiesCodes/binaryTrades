@@ -7,7 +7,9 @@ import type { TrailConfig } from "@/lib/trading/trail";
 /** Whether money is real or demo — always taken from the broker account (see bookOf). */
 export type Book = "real" | "demo";
 export type Side = "buy" | "sell";
-export type BrokerKind = "deriv" | "mt5";
+import type { ApiBrokerKind } from "@/lib/brokers/api/types";
+
+export type BrokerKind = "deriv" | "mt5" | ApiBrokerKind;
 
 export interface BrokerAccount {
   id: string;
@@ -22,7 +24,7 @@ export interface BrokerAccount {
   balance: number;
   equity: number;
   is_demo: boolean;
-  /** AES-GCM encrypted Deriv Personal Access Token (Deriv accounts only). */
+  /** AES-GCM encrypted Deriv Personal Access Token, or for API brokers their credentials as JSON. */
   encrypted_token: string | null;
   /** App ID of the user's registered Deriv app, sent as Deriv-App-ID (Deriv accounts only). */
   app_id: string | null;
@@ -115,9 +117,9 @@ export interface Trade {
   symbol: string;
   data_symbol: string | null;
   side: Side;
-  /** Lots on MT5, stake on Deriv. */
+  /** Lots on MT5-style brokers, stake on Deriv, units/coins on OANDA and crypto futures. */
   size: number;
-  size_unit: "lots" | "stake";
+  size_unit: "lots" | "stake" | "units";
   entry_price: number | null;
   current_price: number | null;
   sl: number | null;

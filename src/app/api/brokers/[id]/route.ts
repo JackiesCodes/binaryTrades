@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 
 import { withUser } from "@/lib/auth/users";
 import { jsonError } from "@/lib/http";
-import { activeTrades, adjustBaseline, bookOf, syncDerivAccount } from "@/lib/trading/engine";
+import { deleteMetaApiAccount } from "@/lib/brokers/api/metaapi";
+import { activeTrades, adjustBaseline, apiCredentials, bookOf, isApiBroker, syncApiAccount, syncDerivAccount } from "@/lib/trading/engine";
 import { publicBroker } from "@/lib/trading/state";
 import { forUser, log } from "@/lib/trading/store";
 
@@ -10,12 +11,13 @@ export const dynamic = "force-dynamic";
 
 type Ctx = { params: { id: string } };
 
-/** Re-sync now (Deriv) — MT5 accounts sync themselves via the bridge. */
+/** Re-sync now (Deriv and API brokers) — MT5 bridge accounts sync themselves via the EA. */
 export const POST = withUser<Ctx>(async (user, _request, { params }) => {
   const store = forUser(user.id);
   const broker = await store.brokers.get(params.id);
   if (!broker) return jsonError(404, "BROKER_NOT_FOUND");
   if (broker.kind === "deriv") await syncDerivAccount(broker);
+  else if (isApiBroker(broker)) await syncApiAccount(broker);
   return NextResponse.json(publicBroker((await store.brokers.get(broker.id))!));
 });
 
@@ -35,6 +37,14 @@ export const DELETE = withUser<Ctx>(async (user, _request, { params }) => {
     });
   }
   for (const trade of await activeTrades(user.id, { broker_account_id: broker.id })) await store.trades.remove(trade.id);
+  // Cloud MT5: remove the account at MetaApi too, so it stops running (and billing) there.
+  if (broker.kind === "metaapi") {
+    try {
+      await deleteMetaApiAccount(apiCredentials(broker));
+    } catch {
+      // already gone, or the credentials can't be read: nothing more to do
+    }
+  }
   await store.brokers.remove(broker.id);
   await adjustBaseline(user.id, bookOf(broker), -broker.equity);
   await log("warn", `${broker.label} disconnected${bots.length ? `; ${bots.length} bot(s) paused until you choose another account` : ""}`, {
