@@ -58,8 +58,10 @@ export default function PrivacyPage() {
 
       <h2>Security</h2>
       <p>
-        Broker tokens are encrypted with AES-256-GCM, MT5 bridge keys and passwords are stored only as hashes, connections use HTTPS, and every
-        account&apos;s data is kept separate. No system is perfectly secure; please use a unique password and trade-only broker tokens.
+        Broker tokens, API keys and TradeLocker logins are encrypted with AES-256-GCM, MT5 bridge keys and your binaryTrades password are stored only as
+        hashes, connections use HTTPS, and every account&apos;s data is kept separate. Cloud MT5 connections go through MetaApi, which holds the MT5
+        password; binaryTrades does not keep it. No system is perfectly secure; please use a unique password and trade-only broker keys without
+        withdrawal rights.
       </p>
 
       <h2>How long we keep it</h2>

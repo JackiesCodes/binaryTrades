@@ -10,7 +10,7 @@ import { BrokerStatusBadge, CopyRow, EmptyState, Field, PageSkeleton, Panel } fr
 import { AsideTitle, FieldBox, IconTile, KV, Strip, Switcher, Workspace } from "@/components/app/workspace";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { api, money, timeAgo } from "@/lib/client";
+import { api, brokerKindName, money, timeAgo } from "@/lib/client";
 import type { PublicBroker } from "@/lib/trading/state";
 
 export default function BrokersPage() {
@@ -25,11 +25,22 @@ function BrokersPageInner() {
   const { state } = useDashboard();
   const params = useSearchParams();
   const [bridge, setBridge] = useState<{ key: string; label: string } | null>(null);
-  const [kind, setKind] = useState<"deriv" | "mt5">("deriv");
+  const [kind, setKind] = useState<Platform>("deriv");
   const connectRef = useRef<HTMLDivElement>(null);
+  const { toast } = useFeedback();
 
   useEffect(() => {
     if (params.get("connect")) setTimeout(() => connectRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 80);
+    // Back from cTrader's sign-in.
+    const added = params.get("ctrader");
+    const failed = params.get("ctrader_error");
+    if (added) toast(Number(added) === 1 ? "cTrader account connected" : `${added} cTrader accounts connected`, "success");
+    if (failed) {
+      setKind("ctrader");
+      toast(failed, "error");
+    }
+    if (added || failed) window.history.replaceState(null, "", "/dashboard/brokers");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params]);
 
   if (!state) return <PageSkeleton />;
@@ -46,7 +57,7 @@ function BrokersPageInner() {
         <Strip
           icon={PlugZap}
           title="Accounts"
-          sub="Deriv & MetaTrader 5"
+          sub="Deriv · any MT5 or cTrader broker · OANDA · TradeLocker · crypto"
           stats={[
             { label: "Connected", value: String(brokers.length - attention.length) },
             { label: "Needs attention", value: String(attention.length), tone: attention.length ? "text-amber-300" : undefined },
@@ -59,15 +70,13 @@ function BrokersPageInner() {
       aside={
         <div ref={connectRef} className="flex scroll-mt-24 flex-col gap-3.5">
           <AsideTitle icon={PlugZap}>Connect broker</AsideTitle>
-          <Switcher
-            value={kind}
-            onChange={setKind}
-            options={[
-              { value: "deriv", label: "Deriv" },
-              { value: "mt5", label: "MetaTrader 5" },
-            ]}
-          />
-          {kind === "deriv" ? <DerivConnect /> : <ExnessConnect onCreated={setBridge} />}
+          <PlatformPicker value={kind} onChange={setKind} />
+          {kind === "deriv" && <DerivConnect />}
+          {kind === "mt5" && <Mt5Connect onCreated={setBridge} />}
+          {kind === "ctrader" && <CTraderConnect />}
+          {kind === "oanda" && <OandaConnect />}
+          {kind === "tradelocker" && <TradeLockerConnect />}
+          {(kind === "binance" || kind === "bybit") && <CryptoConnect key={kind} kind={kind} />}
           <div className="h-px bg-white/[0.06]" />
           <KV rows={[["Can trade", "Yes", "text-profit"], ["Can withdraw", "Never"], ["Keys stored", "Encrypted"]]} />
         </div>
@@ -78,7 +87,8 @@ function BrokersPageInner() {
         brokers.map((b) => <BrokerRow key={b.id} broker={b} onReconnect={() => connectRef.current?.scrollIntoView({ behavior: "smooth" })} />)
       ) : (
         <EmptyState>
-          No accounts yet. Start with a demo account: connect Deriv with an API token, or any MetaTrader 5 broker (like Exness) with the bridge EA.
+          No accounts yet. Start with a demo account: Deriv, any MetaTrader 5 broker (like Exness), any cTrader broker, OANDA, TradeLocker, or
+          Binance / Bybit futures.
         </EmptyState>
       )}
     </Workspace>
@@ -113,7 +123,7 @@ function BrokerRow({ broker, onReconnect }: { broker: PublicBroker; onReconnect:
     }
   };
 
-  const needsKeys = broker.kind === "deriv" && broker.status === "error";
+  const needsKeys = broker.kind !== "mt5" && broker.status === "error";
   return (
     <article className="grid gap-3 rounded-[18px] bg-panel p-4 md:grid-cols-[minmax(0,1fr)_auto_auto] md:items-center md:gap-5">
       <div className="min-w-0">
@@ -125,7 +135,7 @@ function BrokerRow({ broker, onReconnect }: { broker: PublicBroker; onReconnect:
               <BrokerStatusBadge broker={broker} />
             </div>
             <div className="truncate text-xs text-muted-foreground">
-              {broker.kind === "mt5" ? "MetaTrader 5" : "Deriv API"}
+              {KIND_LINE[broker.kind] ?? brokerKindName(broker.kind)}
               {broker.login ? ` · ${broker.login}${broker.server ? ` · ${broker.server}` : ""}` : ""} ·{" "}
               <span className={broker.is_demo ? undefined : "font-semibold text-gold"}>{broker.is_demo ? "DEMO" : "REAL"}</span>
             </div>
@@ -153,7 +163,7 @@ function BrokerRow({ broker, onReconnect }: { broker: PublicBroker; onReconnect:
         )}
       </div>
       <div className="flex gap-1 text-muted-foreground md:flex-col">
-        {broker.kind === "deriv" && (
+        {broker.kind !== "mt5" && (
           <button onClick={() => act("POST")} disabled={busy} className="inline-flex items-center justify-center rounded-lg p-1.5 max-lg:h-10 max-lg:w-10 hover:bg-white/[0.06] hover:text-ivory" aria-label="Sync now" title="Sync now">
             <RefreshCw className="h-4 w-4" />
           </button>
@@ -163,6 +173,290 @@ function BrokerRow({ broker, onReconnect }: { broker: PublicBroker; onReconnect:
         </button>
       </div>
     </article>
+  );
+}
+
+const KIND_LINE: Record<string, string> = {
+  deriv: "Deriv API",
+  mt5: "MetaTrader 5 · bridge EA",
+  metaapi: "MetaTrader 5 · cloud",
+  ctrader: "cTrader",
+  oanda: "OANDA",
+  tradelocker: "TradeLocker",
+  binance: "Binance USDⓈ-M futures",
+  bybit: "Bybit USDT perpetuals",
+};
+
+type Platform = "deriv" | "mt5" | "ctrader" | "oanda" | "tradelocker" | "binance" | "bybit";
+const PLATFORMS: Array<{ value: Platform; label: string; sub: string }> = [
+  { value: "deriv", label: "Deriv", sub: "Multipliers" },
+  { value: "mt5", label: "MT5", sub: "Any MT5 broker" },
+  { value: "ctrader", label: "cTrader", sub: "Any cTrader broker" },
+  { value: "oanda", label: "OANDA", sub: "Forex & gold" },
+  { value: "tradelocker", label: "TradeLocker", sub: "Prop & brokers" },
+  { value: "binance", label: "Binance", sub: "Futures" },
+  { value: "bybit", label: "Bybit", sub: "Perpetuals" },
+];
+
+function PlatformPicker({ value, onChange }: { value: Platform; onChange: (v: Platform) => void }) {
+  return (
+    <div role="tablist" aria-label="Broker platform" className="grid grid-cols-2 gap-1.5 min-[380px]:grid-cols-3">
+      {PLATFORMS.map((p) => {
+        const on = p.value === value;
+        return (
+          <button
+            key={p.value}
+            type="button"
+            role="tab"
+            aria-selected={on}
+            onClick={() => onChange(p.value)}
+            className={`min-h-11 rounded-xl px-2.5 py-2 text-left transition-colors ${on ? "bg-white/[0.1] text-ivory ring-1 ring-gold/40" : "bg-black/30 text-muted-foreground hover:text-ivory"}`}
+          >
+            <span className="block text-[13px] font-semibold leading-tight">{p.label}</span>
+            <span className="block truncate text-[11px] leading-tight opacity-70">{p.sub}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Posts a connect form; shows the broker's own error under the button. */
+function useConnect() {
+  const { refresh } = useDashboard();
+  const { toast } = useFeedback();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const connect = async (body: Record<string, unknown>, onOk?: () => void) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await api<{ brokers: PublicBroker[] }>("/api/brokers", "POST", body);
+      onOk?.();
+      await refresh();
+      const n = res.brokers.length;
+      toast(n === 1 ? `${res.brokers[0]!.label} ${res.brokers[0]!.status === "waiting" ? "added — starting up" : "connected"}` : `${n} accounts connected`, "success");
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { busy, error, connect };
+}
+
+function useBrokerOptions() {
+  const [options, setOptions] = useState<{ ctrader: boolean; metaapi_token: boolean } | null>(null);
+  useEffect(() => {
+    api<{ ctrader: boolean; metaapi_token: boolean }>("/api/brokers/options")
+      .then(setOptions)
+      .catch(() => setOptions({ ctrader: false, metaapi_token: false }));
+  }, []);
+  return options;
+}
+
+function Steps({ children }: { children: React.ReactNode }) {
+  return <ol className="list-decimal space-y-1 pl-5 text-sm text-muted-foreground">{children}</ol>;
+}
+
+function EnvSwitch<T extends string>({ value, onChange, options }: { value: T; onChange: (v: T) => void; options: Array<{ value: T; label: string }> }) {
+  return <Switcher value={value} onChange={onChange} options={options.map((o) => ({ ...o, tone: o.value === "live" ? ("gold" as const) : undefined }))} />;
+}
+
+function ConnectButton({ busy, disabled, onClick, label = "Connect" }: { busy: boolean; disabled: boolean; onClick: () => void; label?: string }) {
+  return (
+    <Button onClick={onClick} disabled={busy || disabled} className="h-12 w-full text-[15px] font-bold">
+      <PlugZap /> {busy ? "Checking…" : label}
+    </Button>
+  );
+}
+
+const LIVE_NOTE = "Start on demo. Real money trades for real once a bot runs on this account.";
+
+function Mt5Connect({ onCreated }: { onCreated: (b: { key: string; label: string }) => void }) {
+  const [method, setMethod] = useState<"cloud" | "ea">("cloud");
+  return (
+    <div className="space-y-3">
+      <Switcher
+        value={method}
+        onChange={setMethod}
+        options={[
+          { value: "cloud", label: "Cloud (no PC)" },
+          { value: "ea", label: "Bridge EA (free)" },
+        ]}
+      />
+      {method === "cloud" ? <MetaApiConnect /> : <ExnessConnect onCreated={onCreated} />}
+    </div>
+  );
+}
+
+function MetaApiConnect() {
+  const options = useBrokerOptions();
+  const { busy, error, connect } = useConnect();
+  const [login, setLogin] = useState("");
+  const [password, setPassword] = useState("");
+  const [server, setServer] = useState("");
+  const [token, setToken] = useState("");
+  const needToken = options !== null && !options.metaapi_token;
+  return (
+    <div className="space-y-3">
+      <p className="text-sm text-muted-foreground">
+        Your MT5 account runs in the cloud through <b className="text-foreground">MetaApi</b>: bots open trades on binaryTrades and the same trade
+        opens in your MT5 at once — on your phone&apos;s MT5 app too. Nothing to install, no PC or VPS to keep on. Works with any MT5 broker (Exness,
+        Deriv MT5, IC Markets, ...).
+      </p>
+      <Steps>
+        <li>
+          Find your MT5 <b className="text-foreground">login</b>, <b className="text-foreground">password</b> (the trading one, not the investor one)
+          and <b className="text-foreground">server</b> — in the MT5 app under <i>Settings → Accounts</i>, or in your broker&apos;s email.
+        </li>
+        {needToken && (
+          <li>
+            Create a free account at <b className="text-foreground">metaapi.cloud</b> and copy your <b className="text-foreground">API token</b>{" "}
+            (MetaApi bills its cloud time to that account).
+          </li>
+        )}
+        <li>Paste them below. The first connection takes a few minutes; this page shows “Connected” when it&apos;s online.</li>
+      </Steps>
+      <FieldBox>
+        <Input value={login} onChange={(e) => setLogin(e.target.value.replace(/\D/g, ""))} placeholder="MT5 login (number)" inputMode="numeric" autoComplete="off" aria-label="MT5 login" />
+        <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="MT5 password" autoComplete="off" aria-label="MT5 password" />
+        <Input value={server} onChange={(e) => setServer(e.target.value)} placeholder="Server, e.g. Exness-MT5Trial9" autoComplete="off" aria-label="MT5 server" />
+        {needToken && (
+          <Input type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder="MetaApi API token" autoComplete="off" aria-label="MetaApi API token" />
+        )}
+      </FieldBox>
+      <p className="text-xs text-muted-foreground">The password goes to MetaApi to log in to MT5. binaryTrades doesn&apos;t keep it.</p>
+      {error && <p className="text-sm text-loss">{error}</p>}
+      <ConnectButton
+        busy={busy}
+        disabled={login.length < 3 || password.length < 4 || server.trim().length < 3 || (needToken && token.trim().length < 20)}
+        onClick={() => connect({ kind: "metaapi", login, password, server: server.trim(), ...(needToken ? { token: token.trim() } : {}) }, () => setPassword(""))}
+      />
+    </div>
+  );
+}
+
+function CTraderConnect() {
+  const options = useBrokerOptions();
+  return (
+    <div className="space-y-3">
+      <p className="text-sm text-muted-foreground">
+        Works with every cTrader broker (IC Markets, Pepperstone, FxPro, Fusion, ...). Sign in at cTrader, tick the accounts binaryTrades may
+        trade, and you&apos;re back here — no keys or passwords to copy.
+      </p>
+      {options && !options.ctrader ? (
+        <p className="rounded-lg bg-amber-300/10 px-3 py-2 text-xs text-amber-300">
+          cTrader isn&apos;t switched on for this site yet. The site owner registers an app at openapi.ctrader.com and adds its client ID and
+          secret.
+        </p>
+      ) : (
+        <Button asChild className="h-12 w-full text-[15px] font-bold">
+          <a href="/api/brokers/ctrader/start">
+            <PlugZap /> Sign in with cTrader
+          </a>
+        </Button>
+      )}
+      <p className="text-xs text-muted-foreground">Each account you tick (demo and real) is added separately. {LIVE_NOTE}</p>
+    </div>
+  );
+}
+
+function OandaConnect() {
+  const { busy, error, connect } = useConnect();
+  const [env, setEnv] = useState<"practice" | "live">("practice");
+  const [token, setToken] = useState("");
+  return (
+    <div className="space-y-3">
+      <p className="text-sm text-muted-foreground">Forex, gold and indices on OANDA, sized in units from your risk, with stop-loss and take-profit on every trade.</p>
+      <EnvSwitch value={env} onChange={setEnv} options={[{ value: "practice", label: "Practice (demo)" }, { value: "live", label: "Live" }]} />
+      <Steps>
+        <li>
+          Sign in to OANDA&apos;s <b className="text-foreground">Hub</b> ({env === "practice" ? "practice account" : "live account"}) → <b className="text-foreground">Tools → API</b>{" "}
+          (or <i>Manage API Access</i>) → <b className="text-foreground">Generate</b>.
+        </li>
+        <li>Paste the token below. Every OANDA account it can reach is added.</li>
+      </Steps>
+      <FieldBox>
+        <Input type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder="OANDA API token" autoComplete="off" aria-label="OANDA API token" />
+      </FieldBox>
+      {env === "live" && <p className="text-xs text-gold">{LIVE_NOTE}</p>}
+      {error && <p className="text-sm text-loss">{error}</p>}
+      <ConnectButton busy={busy} disabled={token.trim().length < 20} onClick={() => connect({ kind: "oanda", token: token.trim(), env }, () => setToken(""))} />
+    </div>
+  );
+}
+
+function TradeLockerConnect() {
+  const { busy, error, connect } = useConnect();
+  const [env, setEnv] = useState<"demo" | "live">("demo");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [server, setServer] = useState("");
+  return (
+    <div className="space-y-3">
+      <p className="text-sm text-muted-foreground">
+        For brokers and prop firms on TradeLocker. Use the same login as the TradeLocker web app; it is stored encrypted, so binaryTrades can stay
+        signed in.
+      </p>
+      <EnvSwitch value={env} onChange={setEnv} options={[{ value: "demo", label: "Demo" }, { value: "live", label: "Live" }]} />
+      <FieldBox>
+        <Input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="TradeLocker email" autoComplete="off" aria-label="TradeLocker email" />
+        <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="TradeLocker password" autoComplete="off" aria-label="TradeLocker password" />
+        <Input value={server} onChange={(e) => setServer(e.target.value)} placeholder="Server, as on the TradeLocker sign-in page" autoComplete="off" aria-label="TradeLocker server" />
+      </FieldBox>
+      <p className="text-xs text-muted-foreground">
+        TradeLocker sizing is checked for forex and gold pairs; other markets are refused rather than guessed. {env === "live" ? LIVE_NOTE : ""}
+      </p>
+      {error && <p className="text-sm text-loss">{error}</p>}
+      <ConnectButton
+        busy={busy}
+        disabled={email.trim().length < 3 || !password || server.trim().length < 2}
+        onClick={() => connect({ kind: "tradelocker", email: email.trim(), password, server: server.trim(), env }, () => setPassword(""))}
+      />
+    </div>
+  );
+}
+
+function CryptoConnect({ kind }: { kind: "binance" | "bybit" }) {
+  const { busy, error, connect } = useConnect();
+  const name = kind === "binance" ? "Binance" : "Bybit";
+  const [env, setEnv] = useState<"demo" | "testnet" | "live">("demo");
+  const [key, setKey] = useState("");
+  const [secret, setSecret] = useState("");
+  const envs: Array<{ value: "demo" | "testnet" | "live"; label: string }> =
+    kind === "bybit"
+      ? [{ value: "demo", label: "Demo trading" }, { value: "testnet", label: "Testnet" }, { value: "live", label: "Live" }]
+      : [{ value: "demo", label: "Demo trading" }, { value: "live", label: "Live" }];
+  return (
+    <div className="space-y-3">
+      <p className="text-sm text-muted-foreground">
+        {kind === "binance" ? "USDⓈ-M futures (BTCUSDT, ETHUSDT, ...)" : "USDT perpetuals (BTCUSDT, ETHUSDT, ...)"}, one-way mode. The stop and
+        target are placed at {name} with every trade, so they hold even if binaryTrades is offline.
+      </p>
+      <EnvSwitch value={env} onChange={setEnv} options={envs} />
+      <Steps>
+        <li>
+          In {name} {env === "live" ? "" : env === "demo" ? "Demo Trading " : "Testnet "}→ <b className="text-foreground">API Management</b> → create a
+          key with <b className="text-foreground">{kind === "binance" ? "Futures" : "Contracts / Derivatives"} trading</b> only.
+        </li>
+        <li>
+          Never tick <b className="text-foreground">Withdrawals</b>. binaryTrades runs on changing cloud addresses, so leave the IP list open or the key
+          will be refused.
+        </li>
+      </Steps>
+      <FieldBox>
+        <Input value={key} onChange={(e) => setKey(e.target.value)} placeholder="API key" autoComplete="off" aria-label={`${name} API key`} />
+        <Input type="password" value={secret} onChange={(e) => setSecret(e.target.value)} placeholder="API secret" autoComplete="off" aria-label={`${name} API secret`} />
+      </FieldBox>
+      {env === "live" && <p className="text-xs text-gold">{LIVE_NOTE}</p>}
+      {error && <p className="text-sm text-loss">{error}</p>}
+      <ConnectButton
+        busy={busy}
+        disabled={key.trim().length < 10 || secret.trim().length < 10}
+        onClick={() => connect({ kind, key: key.trim(), secret: secret.trim(), env }, () => setSecret(""))}
+      />
+    </div>
   );
 }
 

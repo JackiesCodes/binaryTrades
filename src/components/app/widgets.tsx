@@ -229,7 +229,7 @@ export function TradeKindBadge({ trade, className }: { trade: Pick<Trade, "book"
 
 export function BrokerStatusBadge({ broker }: { broker: PublicBroker }) {
   if (broker.status === "connected") return <Badge variant="profit">● Connected</Badge>;
-  if (broker.status === "waiting") return <Badge variant="warning">● Waiting for bridge</Badge>;
+  if (broker.status === "waiting") return <Badge variant="warning">● {broker.kind === "mt5" ? "Waiting for bridge" : "Starting up"}</Badge>;
   return <Badge variant="loss">● Error</Badge>;
 }
 

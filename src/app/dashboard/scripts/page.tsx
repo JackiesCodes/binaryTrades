@@ -15,7 +15,7 @@ import { AccountKindBadge, EmptyState, Field, MetricsGrid, PageSkeleton, Panel, 
 import { AsideTitle, FieldBox, KV, Strip, Switcher, Workspace } from "@/components/app/workspace";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { api, brokerOptionLabel, money, pct, pnlClass, price } from "@/lib/client";
+import { api, brokerKindName, brokerOptionLabel, brokerSymbolFor, money, pct, pnlClass, price, SYMBOL_HINTS, usesOwnSymbols } from "@/lib/client";
 import type { BacktestResult } from "@/lib/strategies/backtest";
 import { SCRIPT_REFERENCE, SCRIPT_TEMPLATES, looksLikePine } from "@/lib/strategies/script-templates";
 import { AUTO_MULTIPLIER, DATA_SYMBOLS, TIMEFRAMES, timeframeLabel } from "@/lib/trading/symbols";
@@ -554,13 +554,14 @@ function DeployPanel({
   const [priceSource, setPriceSource] = useState<"broker" | "deriv">("broker");
   const [multiplier, setMultiplier] = useState<number>(AUTO_MULTIPLIER);
   const [startNow, setStartNow] = useState(true);
-  const isMt5 = broker?.kind === "mt5";
+  const isMt5 = usesOwnSymbols(broker?.kind);
+  const platform = brokerKindName(broker?.kind ?? "mt5");
   const killOn = state?.settings.kill_switch ?? false;
 
   // Suggest the MT5 name of the chosen market (EURUSD for frxEURUSD) until the user types their own.
   useEffect(() => {
-    if (!mt5Edited) setMt5Symbol(/^(frx|cry)/.test(dataSymbol) ? dataSymbol.slice(3) : "");
-  }, [dataSymbol, mt5Edited]);
+    if (!mt5Edited) setMt5Symbol(brokerSymbolFor(broker?.kind, dataSymbol));
+  }, [dataSymbol, mt5Edited, broker?.kind]);
 
   if (!brokers.length) {
     return (
@@ -661,21 +662,21 @@ function DeployPanel({
             label="Price feed"
             hint={
               priceSource === "broker"
-                ? "The script reads this MT5 account's own candles (needs bridge EA v2). Tests on the left use Deriv's history."
+                ? `The script reads ${broker?.kind === "mt5" ? "this MT5 account's own candles (needs bridge EA v2)" : `${platform}'s own candles`}. Tests on the left use Deriv's history.`
                 : "The script reads Deriv's candles for the market chosen on the left."
             }
           >
             <select className={selectClass} value={priceSource} onChange={(e) => setPriceSource(e.target.value as "broker" | "deriv")}>
-              <option value="broker">MT5 broker prices (recommended)</option>
+              <option value="broker">{platform} prices (recommended)</option>
               <option value="deriv">Deriv market data</option>
             </select>
           </Field>
         )}
         {isMt5 && (
-          <Field label="MT5 symbol" hint="Exactly as Market Watch shows it, e.g. EURUSDm.">
+          <Field label={`${platform} symbol`} hint={SYMBOL_HINTS[broker?.kind ?? "mt5"]}>
             <Input
               value={mt5Symbol}
-              placeholder="e.g. EURUSDm"
+              placeholder={broker?.kind === "oanda" ? "e.g. EUR_USD" : broker?.kind === "binance" || broker?.kind === "bybit" ? "e.g. BTCUSDT" : "e.g. EURUSDm"}
               onChange={(e) => {
                 setMt5Symbol(e.target.value);
                 setMt5Edited(true);
@@ -690,7 +691,7 @@ function DeployPanel({
         )}
       </FieldBox>
         <p className="text-xs text-muted-foreground">
-          Trades {isMt5 ? mt5Symbol || "the MT5 symbol" : DATA_SYMBOLS.find((d) => d.value === dataSymbol)?.label ?? dataSymbol} on{" "}
+          Trades {isMt5 ? mt5Symbol || `the ${platform} symbol` : DATA_SYMBOLS.find((d) => d.value === dataSymbol)?.label ?? dataSymbol} on{" "}
           {timeframeLabel(timeframe)} candles (the same market and timeframe as the Test tab). Stops come from your script or the stop setting on the Test tab.
           If the script has onAlert, find its TradingView webhook on the bot&apos;s page.
         </p>

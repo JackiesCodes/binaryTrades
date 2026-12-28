@@ -97,7 +97,7 @@ export async function api<T = unknown>(path: string, method = "GET", body?: unkn
   if (!res.ok) {
     const code = (data as { error?: string }).error ?? `HTTP_${res.status}`;
     const details = (data as { details?: unknown }).details;
-    if ((code === "SCRIPT_ERROR" || code === "BAD_MULTIPLIER" || code.startsWith("ALERT_TRADE")) && typeof details === "string") throw new ApiError(details);
+    if ((code === "SCRIPT_ERROR" || code === "BROKER_REJECTED" || code === "BAD_MULTIPLIER" || code.startsWith("ALERT_TRADE")) && typeof details === "string") throw new ApiError(details);
     if (code === "INVALID_REQUEST" && details && typeof details === "object") throw new ApiError(invalidFieldsMessage(details as Record<string, string[]>));
     const extra = typeof details === "string" ? ` (${details})` : "";
     throw new ApiError((MESSAGES[code] ?? (data as { reason?: string }).reason ?? code) + extra);
@@ -110,10 +110,43 @@ export async function api<T = unknown>(path: string, method = "GET", body?: unkn
  * label doesn't already say so (e.g. "Deriv Demo DOT92728223", not "… · Deriv · Demo"). Demo/Real
  * always comes from the account itself, never from its name.
  */
+/** Short name of a broker platform, for labels. */
+export function brokerKindName(kind: string): string {
+  return (
+    { deriv: "Deriv", mt5: "MT5", metaapi: "MT5", ctrader: "cTrader", oanda: "OANDA", tradelocker: "TradeLocker", binance: "Binance", bybit: "Bybit" } as Record<string, string>
+  )[kind] ?? kind;
+}
+
+/** Brokers that name markets their own way (everything except Deriv), so bots need the broker's symbol. */
+export function usesOwnSymbols(kind: string | undefined): boolean {
+  return Boolean(kind) && kind !== "deriv";
+}
+
+/** The broker's likely name for a market binaryTrades knows by its Deriv code (frxEURUSD, cryBTCUSD). */
+export function brokerSymbolFor(kind: string | undefined, dataSymbol: string): string {
+  const m = /^(frx|cry)(.+)$/.exec(dataSymbol);
+  if (!m) return "";
+  const s = m[2]!;
+  if (kind === "oanda") return m[1] === "frx" && s.length === 6 ? `${s.slice(0, 3)}_${s.slice(3)}` : "";
+  if (kind === "binance" || kind === "bybit") return m[1] === "cry" ? s.replace(/USD$/, "USDT") : "";
+  return s;
+}
+
+/** Where to look up the exact symbol name on each platform. */
+export const SYMBOL_HINTS: Record<string, string> = {
+  mt5: "As in your MT5 Market Watch, e.g. EURUSD or EURUSDm on Exness.",
+  metaapi: "As in your MT5 Market Watch, e.g. EURUSD or EURUSDm on Exness.",
+  ctrader: "As in cTrader's symbol list, e.g. EURUSD or XAUUSD.",
+  oanda: "OANDA's instrument name with an underscore, e.g. EUR_USD or XAU_USD.",
+  tradelocker: "As in TradeLocker, e.g. EURUSD or XAUUSD.",
+  binance: "The USDⓈ-M futures pair, e.g. BTCUSDT.",
+  bybit: "The USDT perpetual, e.g. BTCUSDT.",
+};
+
 export function brokerOptionLabel(b: { label: string; kind: string; is_demo: boolean }, withKind = false): string {
   const name = b.label.toLowerCase();
   const parts = [b.label];
-  const kind = b.kind === "mt5" ? "MT5" : "Deriv";
+  const kind = brokerKindName(b.kind);
   if (withKind && !name.includes(kind.toLowerCase())) parts.push(kind);
   const book = b.is_demo ? "Demo" : "Real";
   if (!name.includes(book.toLowerCase())) parts.push(book);

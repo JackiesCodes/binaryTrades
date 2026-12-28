@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import { connectApiBroker } from "@/lib/brokers/api/connect";
+import { createMetaApiAccount } from "@/lib/brokers/api/metaapi";
 import { derivAccounts } from "@/lib/brokers/deriv";
 import { needsVerifiedEmail, withUser } from "@/lib/auth/users";
 import { jsonError, zodError } from "@/lib/http";
@@ -20,6 +22,36 @@ const schema = z.discriminatedUnion("kind", [
     app_id: z.string().trim().min(1).max(64),
   }),
   z.object({ kind: z.literal("mt5"), label: z.string().trim().max(40).optional() }),
+  // MetaTrader 5 in the cloud: MetaApi logs in with the MT5 password; binaryTrades never stores it.
+  z.object({
+    kind: z.literal("metaapi"),
+    label: z.string().trim().max(40).optional(),
+    login: z.string().trim().min(3).max(20).regex(/^\d+$/, "MT5 login is a number"),
+    password: z.string().min(4).max(64),
+    server: z.string().trim().min(3).max(80),
+    token: z.string().trim().max(4000).optional(),
+  }),
+  z.object({
+    kind: z.literal("oanda"),
+    label: z.string().trim().max(40).optional(),
+    token: z.string().trim().min(20).max(200),
+    env: z.enum(["practice", "live"]),
+  }),
+  z.object({
+    kind: z.literal("tradelocker"),
+    label: z.string().trim().max(40).optional(),
+    email: z.string().trim().min(3).max(200),
+    password: z.string().min(1).max(200),
+    server: z.string().trim().min(2).max(80),
+    env: z.enum(["demo", "live"]),
+  }),
+  z.object({
+    kind: z.enum(["binance", "bybit"]),
+    label: z.string().trim().max(40).optional(),
+    key: z.string().trim().min(10).max(200),
+    secret: z.string().trim().min(10).max(200),
+    env: z.enum(["demo", "testnet", "live"]),
+  }),
 ]);
 
 export const GET = withUser(async (user) => {
@@ -94,6 +126,26 @@ export const POST = withUser(async (user, request) => {
     }
     if (!added.length) return jsonError(409, "DERIV_ALREADY_CONNECTED");
     return NextResponse.json({ brokers: added.map(publicBroker) }, { status: 201 });
+  }
+
+  if (input.kind !== "mt5") {
+    try {
+      let added: BrokerAccount[];
+      if (input.kind === "metaapi") {
+        const creds = await createMetaApiAccount({ token: input.token || undefined, login: input.login, password: input.password, server: input.server, name: `binaryTrades ${input.login}` });
+        added = await connectApiBroker(user.id, "metaapi", creds, { label: input.label, waiting: { login: input.login, server: input.server } });
+      } else if (input.kind === "oanda") {
+        added = await connectApiBroker(user.id, "oanda", { token: input.token, env: input.env }, { label: input.label });
+      } else if (input.kind === "tradelocker") {
+        added = await connectApiBroker(user.id, "tradelocker", { email: input.email, password: input.password, server: input.server, env: input.env }, { label: input.label });
+      } else {
+        if (input.kind === "binance" && input.env === "testnet") return jsonError(400, "INVALID_REQUEST", { env: ["Binance: choose demo or live"] });
+        added = await connectApiBroker(user.id, input.kind, { key: input.key, secret: input.secret, env: input.env }, { label: input.label });
+      }
+      return NextResponse.json({ brokers: added.map(publicBroker) }, { status: 201 });
+    } catch (error) {
+      return jsonError(400, "BROKER_REJECTED", (error as Error).message);
+    }
   }
 
   // MT5: generate a bridge key the EA will present. It is shown once, only its hash is stored.

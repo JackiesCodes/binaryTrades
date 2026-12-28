@@ -79,7 +79,7 @@ export const POST = withUser(async (user, request) => {
     broker_account_id: broker.id,
     symbol: input.symbol,
     data_symbol: input.data_symbol || guessDataSymbol(input.symbol),
-    price_source: broker.kind === "mt5" ? input.price_source : "deriv",
+    price_source: broker.kind !== "deriv" ? input.price_source : "deriv",
     timeframe: input.timeframe,
     strategy,
     status: startNow ? "running" : "paused",

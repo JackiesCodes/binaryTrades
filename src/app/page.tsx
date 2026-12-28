@@ -229,7 +229,7 @@ export default function HomePage() {
           <SectionTitle eyebrow="Security" title="Built so that a mistake can't empty your account" />
           <div className="mt-10 grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
             <SecurityItem icon={KeyRound} title="Trade-only access" body="Deriv tokens need only the trade scope. Nothing here can withdraw or transfer money." />
-            <SecurityItem icon={Lock} title="Encrypted keys" body="Broker tokens are encrypted with AES-256-GCM and never leave the server. MT5 bridge keys are stored as hashes." />
+            <SecurityItem icon={Lock} title="Encrypted keys" body="Broker tokens and API keys are encrypted with AES-256-GCM and never leave the server. MT5 bridge keys are stored as hashes." />
             <SecurityItem icon={Code2} title="Sandboxed scripts" body="Scripts run in an isolated engine with no internet, file or key access, and strict time and memory limits." />
             <SecurityItem icon={ShieldCheck} title="Your account, your data" body="Each account is fully separated. Passwords are salted hashes. Delete your account and data at any time." />
           </div>

@@ -767,6 +767,8 @@ export async function syncApiAccount(broker: BrokerAccount): Promise<void> {
       await store.brokers.update(broker.id, { encrypted_token: encryptCredentials(renewed) });
     }
     const snap = await api.snapshot(creds);
+    // First contact with an account that was still starting up (cloud MT5): take its details now.
+    const first = broker.status === "waiting" && !broker.last_sync_at;
     await store.brokers.update(broker.id, {
       balance: snap.account.balance,
       equity: snap.account.equity,
@@ -774,7 +776,9 @@ export async function syncApiAccount(broker: BrokerAccount): Promise<void> {
       status: "connected",
       error: null,
       last_sync_at: nowIso(),
+      ...(first ? { login: snap.account.login, server: snap.account.server, is_demo: snap.account.is_demo } : {}),
     });
+    if (first) await adjustBaseline(broker.user_id, bookOf(snap.account), snap.account.equity);
     const tracked = await activeTrades(broker.user_id, { broker_account_id: broker.id });
     const live = new Map(snap.positions.map((p) => [p.ref, p]));
     for (const trade of tracked) {
@@ -839,7 +843,10 @@ export async function syncApiAccount(broker: BrokerAccount): Promise<void> {
       });
     }
   } catch (error) {
-    await store.brokers.update(broker.id, { status: "error", error: (error as Error).message.slice(0, 300), last_sync_at: nowIso() });
+    const message = (error as Error).message.slice(0, 300);
+    // A cloud MT5 account that is still starting up stays "waiting", not "error".
+    if (broker.status === "waiting" && !broker.last_sync_at) await store.brokers.update(broker.id, { error: message });
+    else await store.brokers.update(broker.id, { status: "error", error: message, last_sync_at: nowIso() });
   }
 }
 

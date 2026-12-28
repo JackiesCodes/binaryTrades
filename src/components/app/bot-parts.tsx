@@ -10,7 +10,7 @@ import { CopyRow, Field, selectClass } from "@/components/app/widgets";
 import { Switcher } from "@/components/app/workspace";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { api, brokerOptionLabel } from "@/lib/client";
+import { api, brokerKindName, brokerOptionLabel, brokerSymbolFor, SYMBOL_HINTS, usesOwnSymbols } from "@/lib/client";
 import { STRATEGIES, defaultParams, getStrategy } from "@/lib/strategies";
 import { AUTO_MULTIPLIER, DATA_SYMBOLS, TIMEFRAMES, allowedMultipliers, defaultMultiplier, guessDataSymbol, isAutoMultiplier, symbolLabel } from "@/lib/trading/symbols";
 import type { PublicBroker } from "@/lib/trading/state";
@@ -139,14 +139,15 @@ export function BotForm({ brokers, onDone }: { brokers: PublicBroker[]; onDone: 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const isMt5 = broker?.kind === "mt5";
+  // Every broker but Deriv names markets its own way ("EURUSDm" on MT5, "EUR_USD" on OANDA, "BTCUSDT" on Binance).
+  const isMt5 = usesOwnSymbols(broker?.kind);
+  const platform = brokerKindName(broker?.kind ?? "mt5");
 
-  // MT5 brokers name symbols like "EURUSD"/"EURUSDm"; Deriv uses its own codes ("frxEURUSD").
   useEffect(() => {
-    if (isMt5 && /^(frx|cry)/.test(symbol)) setSymbol(symbol.slice(3));
+    if (isMt5 && /^(frx|cry)/.test(symbol)) setSymbol(brokerSymbolFor(broker?.kind, symbol) || symbol.slice(3));
     if (!isMt5 && !DATA_SYMBOLS.some((d) => d.value === symbol)) setSymbol(dataSymbol);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isMt5]);
+  }, [isMt5, broker?.kind]);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -213,7 +214,7 @@ export function BotForm({ brokers, onDone }: { brokers: PublicBroker[]; onDone: 
       <div className="grid gap-4">
         {isMt5 ? (
           <>
-            <Field label="MT5 symbol" hint="Exactly as in Market Watch, e.g. EURUSDm on Exness.">
+            <Field label={`${platform} symbol`} hint={SYMBOL_HINTS[broker?.kind ?? "mt5"]}>
               <Input
                 value={symbol}
                 onChange={(e) => {
@@ -225,10 +226,16 @@ export function BotForm({ brokers, onDone }: { brokers: PublicBroker[]; onDone: 
             {source === "builtin" && (
               <Field
                 label="Price feed"
-                hint={priceSource === "broker" ? "This MT5 account's own candles (needs bridge EA v2)." : "Deriv market data for the market below."}
+                hint={
+                  priceSource === "broker"
+                    ? broker?.kind === "mt5"
+                      ? "This MT5 account's own candles (needs bridge EA v2)."
+                      : `${platform}'s own candles for this symbol.`
+                    : "Deriv market data for the market below."
+                }
               >
                 <select className={selectClass} value={priceSource} onChange={(e) => setPriceSource(e.target.value as "broker" | "deriv")}>
-                  <option value="broker">MT5 broker prices (recommended)</option>
+                  <option value="broker">{platform} prices (recommended)</option>
                   <option value="deriv">Deriv market data</option>
                 </select>
               </Field>

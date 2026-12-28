@@ -16,7 +16,7 @@ import { EmptyState, PageSkeleton, Panel, selectClass } from "@/components/app/w
 import { AsideTitle, FieldBox, KV, PositionCard, RangePills, Strip, Switcher, Workspace } from "@/components/app/workspace";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { brokerOptionLabel, money, pnlClass, price, timeAgo } from "@/lib/client";
+import { brokerKindName, brokerOptionLabel, money, pnlClass, price, timeAgo } from "@/lib/client";
 import { getStrategy } from "@/lib/strategies";
 import { DATA_SYMBOLS, timeframeLabel, tradeSizeLabel } from "@/lib/trading/symbols";
 import type { TradingHours } from "@/lib/trading/hours";
@@ -134,7 +134,7 @@ function BotView({ bot }: { bot: Bot }) {
               {broker?.label ?? "No account"}
             </span>
             <span className="truncate px-2 py-2 text-center text-muted-foreground">
-              {broker?.kind === "deriv" ? tradeSizeLabel(bot.deriv_multiplier) : broker?.kind === "mt5" ? `Magic ${bot.magic}` : "—"}
+              {broker?.kind === "deriv" ? tradeSizeLabel(bot.deriv_multiplier) : broker?.kind === "mt5" ? `Magic ${bot.magic}` : broker ? brokerKindName(broker.kind) : "—"}
             </span>
           </div>
           <Switcher
