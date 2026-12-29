@@ -156,6 +156,15 @@ describe("MetaTrader 5 in the cloud (MetaApi)", () => {
     expect(order.body).toEqual({ actionType: "ORDER_TYPE_BUY", symbol: "XAUUSDm", volume: 2, stopLoss: 2390.2, takeProfit: 2420.2, comment: "bt:abcd1234", magic: 770001 });
   });
 
+  it("says what is wrong when MetaApi refuses the token", async () => {
+    mockFetch([[/accounts$/, () => new Response(JSON.stringify({ id: "x", error: "UnauthorizedError", message: "Failed to authorize user due to invalid auth-token header" }), { status: 401 })]]);
+    const { createMetaApiAccount } = await import("@/lib/brokers/api/metaapi");
+    const input = { login: "492123043", password: "p", server: "Exness-MT5Trial9", name: "n" };
+    await expect(createMetaApiAccount({ ...input, token: "my-metaapi-password" })).rejects.toThrow(/isn't a MetaApi API token/);
+    const jwt = `eyJhbGciOiJSUzUxMiJ9.${"a".repeat(120)}.${"b".repeat(60)}`;
+    await expect(createMetaApiAccount({ ...input, token: jwt })).rejects.toThrow(/didn't accept this API token/);
+  });
+
   it("explains MT5 refusals and a missing token", async () => {
     await expect(metaapi.account({ account_id: "a", region: "london" })).rejects.toThrow(/no API token/);
     vi.stubEnv("METAAPI_TOKEN", "t");

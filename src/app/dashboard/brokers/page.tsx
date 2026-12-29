@@ -298,6 +298,12 @@ function MetaApiConnect() {
   const [server, setServer] = useState("");
   const [token, setToken] = useState("");
   const needToken = options !== null && !options.metaapi_token;
+  const cleanToken = token.replace(/\s+/g, "");
+  // MetaApi tokens are long JWTs ("eyJ…"); catch a password, account ID or half-copied token before sending it.
+  const tokenProblem =
+    cleanToken && !(/^eyJ[\w-]+\.[\w-]+\.[\w-]+$/.test(cleanToken) && cleanToken.length > 100)
+      ? `This doesn't look like a MetaApi API token (${cleanToken.length} characters). The token starts with eyJ and is several hundred characters long — copy all of it.`
+      : null;
   return (
     <div className="space-y-3">
       <p className="text-sm text-muted-foreground">
@@ -312,8 +318,9 @@ function MetaApiConnect() {
         </li>
         {needToken && (
           <li>
-            Create a free account at <b className="text-foreground">metaapi.cloud</b> and copy your <b className="text-foreground">API token</b>{" "}
-            (MetaApi bills its cloud time to that account).
+            Create a free account at <b className="text-foreground">app.metaapi.cloud</b>, open its <b className="text-foreground">API token</b> page,
+            generate a token and copy <b className="text-foreground">all</b> of it — a long code starting with <code>eyJ</code>. Not your MetaApi
+            password or account ID. (MetaApi bills its cloud time to that account.)
           </li>
         )}
         <li>Paste them below. The first connection takes a few minutes; this page shows “Connected” when it&apos;s online.</li>
@@ -326,12 +333,13 @@ function MetaApiConnect() {
           <Input type="password" value={token} onChange={(e) => setToken(e.target.value)} placeholder="MetaApi API token" autoComplete="off" aria-label="MetaApi API token" />
         )}
       </FieldBox>
+      {needToken && tokenProblem && <p className="text-xs text-amber-300">{tokenProblem}</p>}
       <p className="text-xs text-muted-foreground">The password goes to MetaApi to log in to MT5. binaryTrades doesn&apos;t keep it.</p>
       {error && <p className="text-sm text-loss">{error}</p>}
       <ConnectButton
         busy={busy}
-        disabled={login.length < 3 || password.length < 4 || server.trim().length < 3 || (needToken && token.trim().length < 20)}
-        onClick={() => connect({ kind: "metaapi", login, password, server: server.trim(), ...(needToken ? { token: token.trim() } : {}) }, () => setPassword(""))}
+        disabled={login.length < 3 || password.length < 4 || server.trim().length < 3 || (needToken && !cleanToken)}
+        onClick={() => connect({ kind: "metaapi", login, password, server: server.trim(), ...(needToken ? { token: cleanToken } : {}) }, () => setPassword(""))}
       />
     </div>
   );

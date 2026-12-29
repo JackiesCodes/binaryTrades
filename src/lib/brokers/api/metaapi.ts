@@ -18,6 +18,20 @@ type Json = Record<string, any>;
 
 const PROVISIONING = "https://mt-provisioning-api-v1.agiliumtrade.agiliumtrade.ai";
 
+/** MetaApi API tokens are JWTs: three dot-separated parts, starting "eyJ", several hundred characters long. */
+export function looksLikeMetaApiToken(token: string): boolean {
+  return /^eyJ[\w-]+\.[\w-]+\.[\w-]+$/.test(token) && token.length > 100;
+}
+
+/** MetaApi's "invalid auth-token" reply, in words that say what to do. */
+function tokenRejected(token: string): BrokerError {
+  return new BrokerError(
+    looksLikeMetaApiToken(token)
+      ? "MetaApi didn't accept this API token (it may have expired or been revoked). Generate a new token at app.metaapi.cloud and paste the whole token."
+      : "That isn't a MetaApi API token. Copy the long API token from app.metaapi.cloud (it starts with eyJ and is several hundred characters) — not your MetaApi password, email or account ID.",
+  );
+}
+
 export function metaApiToken(c: ApiCredentials): string {
   const token = c.token || process.env.METAAPI_TOKEN || "";
   if (!token) throw new BrokerError("MetaApi: no API token (add your MetaApi token, or the site owner sets METAAPI_TOKEN)");
@@ -94,6 +108,7 @@ export async function createMetaApiAccount(input: { token?: string; login: strin
       await new Promise((r) => setTimeout(r, wait * 1000));
       continue;
     }
+    if (res.status === 401 || /invalid auth-token/i.test(message(data) ?? "")) throw tokenRejected(token);
     if (!res.ok) throw new BrokerError(`MetaApi: ${message(data) ?? `HTTP ${res.status}`}`);
     created = data;
   }

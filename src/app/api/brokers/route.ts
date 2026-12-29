@@ -29,7 +29,8 @@ const schema = z.discriminatedUnion("kind", [
     login: z.string().trim().min(3).max(20).regex(/^\d+$/, "MT5 login is a number"),
     password: z.string().min(4).max(64),
     server: z.string().trim().min(3).max(80),
-    token: z.string().trim().max(4000).optional(),
+    // Pasted tokens often pick up line breaks or spaces; a token never contains any.
+    token: z.string().max(5000).transform((t) => t.replace(/\s+/g, "")).optional(),
   }),
   z.object({
     kind: z.literal("oanda"),
