@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Inter, JetBrains_Mono } from "next/font/google";
 
 import { PerfReporter } from "@/components/perf-reporter";
+import { DEVICE_BOOT } from "@/lib/device-prefs";
 import { THEME_BOOT, THEME_COLOR } from "@/lib/theme";
 
 import "./globals.css";
@@ -49,7 +50,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     // The theme class is set by THEME_BOOT before React loads, so the server and browser differ on purpose.
     <html lang="en" className={`${fontSans.variable} ${fontMono.variable}`} suppressHydrationWarning>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: THEME_BOOT }} />
+        <script dangerouslySetInnerHTML={{ __html: THEME_BOOT + DEVICE_BOOT }} />
       </head>
       <body className="min-h-screen bg-background font-sans text-foreground">
         {children}

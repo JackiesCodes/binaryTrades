@@ -87,7 +87,7 @@ export async function getDashboardState(user: User): Promise<DashboardState> {
   ]);
 
   return {
-    settings,
+    settings: { ...settings, marks: {} },
     brokers: brokers.map(publicBroker),
     bots,
     open_trades: open.sort((a, b) => b.opened_at.localeCompare(a.opened_at)),

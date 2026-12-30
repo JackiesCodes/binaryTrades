@@ -433,6 +433,17 @@ alter table brokers add constraint brokers_kind_check
   check (kind in ('deriv', 'mt5', 'metaapi', 'metarpc', 'ctrader', 'oanda', 'tradelocker', 'binance', 'bybit'));
 `,
   },
+  {
+    file: "0017_settings_prefs.sql",
+    sql: `-- 0017: Settings page. The user's choices (time zone, notifications, bot defaults, per-account
+-- limits, ...) and each account's own day start / peak for per-account limits.
+-- Idempotent: safe to run more than once.
+
+alter table settings add column if not exists prefs jsonb;
+alter table settings add column if not exists account_books jsonb;
+alter table settings add column if not exists marks jsonb;
+`,
+  },
 ] as const;
 
 /** For each migration, a query returning `done = true` once its changes are in place. */
@@ -462,6 +473,8 @@ export const APPLIED_CHECKS: Record<(typeof MIGRATIONS)[number]["file"], string>
     "select exists (select 1 from pg_constraint where conname = 'brokers_kind_check' and pg_get_constraintdef(oid) like '%bybit%') as done",
   "0016_metarpc.sql":
     "select exists (select 1 from pg_constraint where conname = 'brokers_kind_check' and pg_get_constraintdef(oid) like '%metarpc%') as done",
+  "0017_settings_prefs.sql":
+    "select exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'settings' and column_name = 'account_books') as done",
   "0012_push_summary.sql":
     "select exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'push_devices' and column_name = 'summary_sent_on') as done",
 };

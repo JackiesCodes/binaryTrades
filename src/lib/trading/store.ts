@@ -1,5 +1,6 @@
 import "server-only";
 
+import { DEFAULT_PREFS, prefsOf } from "@/lib/prefs";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
@@ -446,6 +447,9 @@ export function defaultSettings(userId: string): Settings {
       real: { peak_equity: 0, day_key: "", day_start_equity: 0 },
       demo: { peak_equity: 0, day_key: "", day_start_equity: 0 },
     },
+    account_books: {},
+    prefs: { ...DEFAULT_PREFS },
+    marks: {},
     updated_at: new Date(0).toISOString(),
   };
 }
@@ -460,6 +464,9 @@ export async function getSettings(userId: string, store = getStore()): Promise<S
       ...defaults,
       ...existing,
       books: { real: books.real ?? defaults.books.real, demo: books.demo ?? defaults.books.demo },
+      account_books: existing.account_books ?? {},
+      prefs: prefsOf(existing.prefs),
+      marks: existing.marks ?? {},
     };
   }
   const fresh = { ...defaults, updated_at: nowIso() };

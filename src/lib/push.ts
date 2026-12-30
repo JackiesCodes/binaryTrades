@@ -3,8 +3,11 @@ import "server-only";
 import { createECDH, hkdfSync } from "node:crypto";
 import webpush from "web-push";
 
-import { appUrl } from "@/lib/auth/email";
-import { getStore, nowIso, type Store } from "@/lib/trading/store";
+import { appUrl, emailEnabled, noticeEmail, sendEmail } from "@/lib/auth/email";
+import { inQuietHours } from "@/lib/prefs";
+import { localTime } from "@/lib/timezone";
+import { BROKER_DOWN_PREFIX } from "@/lib/trading/broker-watch";
+import { getSettings, getStore, nowIso, type Store } from "@/lib/trading/store";
 import type { EventLog, PushDevice, PushTopics } from "@/lib/trading/types";
 
 /**
@@ -79,8 +82,11 @@ export function messageForLog(level: EventLog["level"], message: string, botName
       msg: { title: closed ? "Trade closed" : "Trade opened", body: `${who}${message}`, url: "/dashboard/trades" },
     };
   }
+  if (level === "warn" && message.startsWith(BROKER_DOWN_PREFIX)) {
+    return { topic: "broker", msg: { title: "Broker disconnected", body: message.slice(BROKER_DOWN_PREFIX.length).trim(), url: "/dashboard/brokers", tag: `broker-${message.slice(0, 60)}` } };
+  }
   if (level === "error" || level === "warn") {
-    if (SECURITY.test(message)) return { topic: "problems", msg: { title: "Account security", body: message, url: "/dashboard/account" } };
+    if (SECURITY.test(message)) return { topic: "problems", msg: { title: "Account security", body: message, url: "/dashboard/settings?s=security" } };
     if (/^KILL SWITCH/.test(message)) return { topic: "problems", msg: { title: "Kill switch on", body: message.replace(/^KILL SWITCH:\s*/, ""), url: "/dashboard/risk" } };
     // Every error needs a look; of the warnings only bots being paused and unconfirmed MT5 orders.
     // (Routine rejected signals and other warnings stay in Alerts & Logs.)
@@ -136,7 +142,7 @@ export async function sendPush(
   if (!send) return 0;
   const store = opts.store ?? getStore();
   let devices = opts.devices ?? (await userDevices(userId, store));
-  devices = devices.filter((d) => (opts.only ? d.id === opts.only : true) && (topic === null || d.topics?.[topic] !== false));
+  devices = devices.filter((d) => (opts.only ? d.id === opts.only : true) && (topic === null || wants(d, topic)));
   const payload = JSON.stringify({ ...msg, url: msg.url.startsWith("/") ? msg.url : "/dashboard" });
   let sent = 0;
   await Promise.all(
@@ -154,6 +160,15 @@ export async function sendPush(
   return sent;
 }
 
+/** Whether a device wants a topic. Everything is on unless turned off, except the weekly report (opt-in). */
+export function wants(device: Pick<PushDevice, "topics">, topic: keyof PushTopics): boolean {
+  const v = device.topics?.[topic];
+  return topic === "weekly" ? v === true : v !== false;
+}
+
+/** Topics quiet hours hold back; problems and broker alerts always come through. */
+const QUIETABLE = new Set<keyof PushTopics>(["trades", "alerts"]);
+
 async function userDevices(userId: string, store: Store): Promise<PushDevice[]> {
   try {
     return await store.push_devices.all({ eq: { user_id: userId } });
@@ -162,24 +177,30 @@ async function userDevices(userId: string, store: Store): Promise<PushDevice[]> 
   }
 }
 
-/** Called for every log line: alerts, trades and problems become notifications on the user's devices. */
+/** Called for every log line: alerts, trades and problems become notifications on the user's devices (and email copies). */
 export async function pushForLog(
   level: EventLog["level"],
   message: string,
   userId: string | null,
   botId: string | null | undefined,
   store: Store,
+  opts: { send?: PushSender; email?: (to: string, subject: string, html: string) => Promise<void>; now?: Date } = {},
 ): Promise<void> {
   if (!userId || !NOTIFYING.has(level)) return;
-  if (!pushEnabled()) return;
   const kind = messageForLog(level, message);
   if (!kind) return;
+  const canPush = Boolean(opts.send) || pushEnabled();
+  const email = opts.email ?? (emailEnabled() ? sendEmail : null);
+  const emailCopy = (kind.topic === "problems" || kind.topic === "broker") && email !== null;
+  if (!canPush && !emailCopy) return;
   // Most users have no devices: find that out before any other lookup.
-  const devices = (await userDevices(userId, store)).filter((d) => d.topics?.[kind.topic] !== false);
-  if (!devices.length) return;
-  const botName = botId && level === "trade" ? ((await store.bots.get(botId).catch(() => null))?.name ?? null) : null;
-  const n = botName ? messageForLog(level, message, botName)! : kind;
-  if (n.topic === "problems") {
+  const devices = canPush ? (await userDevices(userId, store)).filter((d) => wants(d, kind.topic)) : [];
+  if (!devices.length && !emailCopy) return;
+  const settings = await getSettings(userId, store).catch(() => null);
+  const prefs = settings?.prefs;
+  if (!devices.length && !prefs?.email_alerts) return;
+
+  if (kind.topic === "problems" || kind.topic === "broker") {
     // This line is already in the log: an earlier identical one in the window means we've told them.
     const since = new Date(Date.now() - PROBLEM_REPEAT_MS).toISOString();
     const same = await store.logs
@@ -187,5 +208,25 @@ export async function pushForLog(
       .catch(() => []);
     if (same.length > 1) return;
   }
-  await sendPush(userId, n.topic, n.msg, { store, devices });
+
+  const botName = botId && level === "trade" ? ((await store.bots.get(botId).catch(() => null))?.name ?? null) : null;
+  const n = botName ? messageForLog(level, message, botName)! : kind;
+  const now = opts.now ?? new Date();
+  const quiet = QUIETABLE.has(n.topic) && prefs?.quiet_hours
+    ? (d: PushDevice) => inQuietHours(prefs.quiet_hours, localTime(now, prefs.timezone ?? d.timezone).hour)
+    : () => false;
+  const awake = devices.filter((d) => !quiet(d));
+  if (awake.length) await sendPush(userId, n.topic, n.msg, { store, devices: awake, send: opts.send });
+
+  if (emailCopy && prefs?.email_alerts) {
+    try {
+      const user = await store.users.get(userId);
+      if (user?.email && user.email_verified_at && !user.disabled) {
+        const mail = noticeEmail(n.msg.title, n.msg.body, `${appUrl()}${n.msg.url}`);
+        await email!(user.email, mail.subject, mail.html);
+      }
+    } catch (error) {
+      console.warn(`[email] copy for ${userId}: ${(error as Error).message}`);
+    }
+  }
 }

@@ -8,12 +8,15 @@ import { atrSeries, getStrategy } from "@/lib/strategies";
 import { resolveLevels } from "@/lib/strategies/backtest";
 import { SCRIPT_STRATEGY_ID, scriptStrategy, type ScriptContext } from "@/lib/strategies/script";
 import { activeChallenge, advanceBookState, checkRisk, derivStake } from "@/lib/trading/risk";
-import { dayKey, forUser, getSettings, getStore, log, newId, nowIso, updateSettings } from "@/lib/trading/store";
+import { forUser, getSettings, getStore, log, newId, nowIso, updateSettings } from "@/lib/trading/store";
 import { allowedMultipliers, isAutoMultiplier, roomMultiplier, tradeMultiplier } from "@/lib/trading/symbols";
 import type { Book, Bot, BrokerAccount, Challenge, Side, Signal, SignalAction, Trade } from "@/lib/trading/types";
 import { hoursLabel, inTradingHours } from "@/lib/trading/hours";
 import { trailStep } from "@/lib/trading/trail";
 import { watchdog } from "@/lib/trading/watchdog";
+import { watchBrokers } from "@/lib/trading/broker-watch";
+import { limitsFor } from "@/lib/prefs";
+import { tradingDay } from "@/lib/timezone";
 
 /** External calls, swappable in tests. */
 export const deps = {
@@ -120,11 +123,24 @@ export async function adjustBaseline(userId: string, book: Book, delta: number):
 async function refreshBook(userId: string, book: Book) {
   const settings = await getSettings(userId);
   const equity = await bookEquity(userId, book);
-  const state = advanceBookState(settings.books[book], equity, dayKey());
+  const state = advanceBookState(settings.books[book], equity, tradingDay(settings.prefs.timezone));
   if (JSON.stringify(state) !== JSON.stringify(settings.books[book])) {
     await updateSettings(userId, { books: { ...settings.books, [book]: state } });
   }
   return { equity, state };
+}
+
+const EMPTY_STATE = { peak_equity: 0, day_key: "", day_start_equity: 0 };
+
+/** One account's own day start and peak (for per-account limits). */
+async function refreshAccount(userId: string, broker: BrokerAccount) {
+  const settings = await getSettings(userId);
+  const prev = settings.account_books[broker.id] ?? EMPTY_STATE;
+  const state = advanceBookState(prev, broker.equity, tradingDay(settings.prefs.timezone));
+  if (JSON.stringify(state) !== JSON.stringify(prev)) {
+    await updateSettings(userId, { account_books: { ...settings.account_books, [broker.id]: state } });
+  }
+  return state;
 }
 
 // ---------------------------------------------------------------------------
@@ -154,20 +170,26 @@ export async function openTrade(
   const book = bookOf(broker);
   const settings = await getSettings(userId);
   const { state } = await refreshBook(userId, book);
+  // Per-account limits (Settings → Risk Guard): this account's own loss and drawdown, not the group's.
+  const perAccount = settings.prefs.per_account_limits;
+  const own = perAccount ? limitsFor(settings.prefs, broker.id, settings) : null;
   const decision = checkRisk({
-    settings,
+    settings: own ? { ...settings, ...own } : settings,
     book,
     bot,
-    // Size from this account's own equity; limits use the whole book.
+    // Size from this account's own equity; limits use the whole book (or the account itself).
     equity: broker.equity,
-    bookState: state,
-    bookEquity: await bookEquity(userId, book),
+    bookState: own ? await refreshAccount(userId, broker) : state,
+    bookEquity: own ? broker.equity : await bookEquity(userId, book),
     openTradesInBook: (await activeTrades(userId, { book })).length,
     openTradesForBot: (await activeTrades(userId, { bot_id: bot.id })).length,
   });
 
   if (!decision.ok) {
-    if (decision.breach) await handleBreach(userId, book, decision.breach, decision.reason);
+    if (decision.breach) {
+      if (own) await handleAccountBreach(userId, broker, decision.reason);
+      else await handleBreach(userId, book, decision.breach, decision.reason);
+    }
     return { ok: false, reason: decision.reason };
   }
 
@@ -514,6 +536,28 @@ async function handleBreach(userId: string, book: Book, breach: "daily_loss" | "
   if (!running.length) return;
   for (const bot of running) await store.bots.update(bot.id, { status: "paused", paused_reason: reason });
   await log("warn", `${reason} — paused ${running.length} ${book}-account bot(s) until you restart them`, { user_id: userId });
+}
+
+/** Per-account limit reached: pause only that account's bots (outside demo challenges). */
+async function handleAccountBreach(userId: string, broker: BrokerAccount, reason: string) {
+  const store = forUser(userId);
+  const book = bookOf(broker);
+  const running = (await store.bots.all({ eq: { status: "running", broker_account_id: broker.id } })).filter((b) => !activeChallenge(b, book));
+  if (!running.length) return;
+  const why = `${reason} on ${broker.label}`;
+  for (const bot of running) await store.bots.update(bot.id, { status: "paused", paused_reason: why });
+  await log("warn", `${why} — paused ${running.length} bot(s) on this account until you restart them`, { user_id: userId });
+}
+
+/** Tell the user when an account stops answering for 10 minutes, and when it's back. */
+async function watchUserBrokers(userId: string, brokers: BrokerAccount[]) {
+  const settings = await getSettings(userId);
+  const { next, warn, back } = watchBrokers(brokers, settings.marks.broker_down);
+  for (const w of warn) await log("warn", w.message, { user_id: userId });
+  for (const b of back) await log("info", b.message, { user_id: userId });
+  if (JSON.stringify(next) !== JSON.stringify(settings.marks.broker_down ?? {})) {
+    await updateSettings(userId, { marks: { ...settings.marks, broker_down: next } });
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1101,6 +1145,11 @@ export async function tickUser(userId: string): Promise<Record<string, string>> 
       await store.brokers.update(broker.id, { status: "waiting", error: "MT5 bridge has not checked in for 2 minutes" });
     }
   }
+  try {
+    await watchUserBrokers(userId, await store.brokers.all());
+  } catch (error) {
+    console.warn(`[engine] broker watch: ${(error as Error).message}`);
+  }
 
   await manageTrails(userId);
 
@@ -1135,18 +1184,37 @@ export async function tickUser(userId: string): Promise<Record<string, string>> 
     await recordCheck(bot, result);
   }
 
+  // Settings → Risk Guard → Limits per account: each account checked on its own numbers.
+  const perAccount = (await getSettings(userId)).prefs.per_account_limits;
+  if (perAccount) {
+    for (const broker of await store.brokers.all()) {
+      if (broker.equity <= 0) continue;
+      const state = await refreshAccount(userId, broker);
+      const s = await getSettings(userId);
+      const lim = limitsFor(s.prefs, broker.id, s);
+      if (lim.max_drawdown_percent > 0 && state.peak_equity > 0 && !s.kill_switch) {
+        const dd = ((state.peak_equity - broker.equity) / state.peak_equity) * 100;
+        if (dd >= lim.max_drawdown_percent) await handleAccountBreach(userId, broker, `Drawdown ${dd.toFixed(1)}% hit the ${lim.max_drawdown_percent}% limit`);
+      }
+      if (lim.daily_loss_limit > 0 && state.day_start_equity - broker.equity >= lim.daily_loss_limit) {
+        await handleAccountBreach(userId, broker, `Daily loss limit of ${lim.daily_loss_limit} reached`);
+      }
+    }
+  }
+
   for (const book of ["real", "demo"] as const) {
     const { equity, state } = await refreshBook(userId, book);
     if (equity <= 0) continue;
     const s = await getSettings(userId);
     const label = book === "real" ? "Real" : "Demo";
-    if (s.max_drawdown_percent > 0 && state.peak_equity > 0 && !s.kill_switch) {
+    // With limits per account (above), the book only keeps its equity history.
+    if (!perAccount && s.max_drawdown_percent > 0 && state.peak_equity > 0 && !s.kill_switch) {
       const dd = ((state.peak_equity - equity) / state.peak_equity) * 100;
       if (dd >= s.max_drawdown_percent) {
         await handleBreach(userId, book, "drawdown", `${label}-account drawdown ${dd.toFixed(1)}% hit the ${s.max_drawdown_percent}% limit`);
       }
     }
-    if (s.daily_loss_limit > 0 && state.day_start_equity - equity >= s.daily_loss_limit) {
+    if (!perAccount && s.daily_loss_limit > 0 && state.day_start_equity - equity >= s.daily_loss_limit) {
       await handleBreach(userId, book, "daily_loss", `${label}-account daily loss limit of ${s.daily_loss_limit} reached`);
     }
     const key = `${userId}:${book}`;

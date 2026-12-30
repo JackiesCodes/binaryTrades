@@ -69,3 +69,26 @@ export function priceAlertEmail(lines: string[], url: string) {
   const body = `${lines.map(esc).join("<br>")}<br><br>Prices are checked every minute. Each alert fires once; set a new one on the Markets page.`;
   return { subject: subject.slice(0, 140), html: layout("Your price alert fired", body, { label: "Open Markets", url }) };
 }
+
+/** A notification sent by email too (problems, broker disconnected, summaries). */
+export function noticeEmail(title: string, body: string, url: string, label = "Open binaryTrades") {
+  return {
+    subject: `${title} · binaryTrades`.slice(0, 140),
+    html: layout(esc(title), esc(body).replace(/\n/g, "<br>"), { label, url }).replace(
+      "Didn't ask for this? You can ignore this email.",
+      "You get these because email copies are on in Settings → Notifications.",
+    ),
+  };
+}
+
+/** Sign-in from a browser or device not seen before. */
+export function newSignInEmail(device: string, when: string, url: string) {
+  return {
+    subject: "New sign-in to your binaryTrades account",
+    html: layout(
+      "New sign-in",
+      `Your account was just signed in on <b>${esc(device)}</b> (${esc(when)}).<br><br>If this was you, there's nothing to do. If not, change your password now and sign out everywhere.`,
+      { label: "Review sign-ins", url },
+    ).replace("Didn't ask for this? You can ignore this email.", "You can turn these emails off in Settings → Sign-in &amp; devices."),
+  };
+}

@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Code2, LineChart, Radio } from "lucide-react";
 
 import { useDashboard } from "@/components/app/dashboard-context";
+import { DEFAULT_TRAIL } from "@/lib/prefs";
 import { useFeedback } from "@/components/app/feedback";
 import { CopyRow, Field, selectClass } from "@/components/app/widgets";
 import { Switcher } from "@/components/app/workspace";
@@ -41,7 +42,7 @@ export function botStats(bot: Bot, open: Trade[], closed: Trade[]) {
 
 /** Start/pause, settings, manual orders and delete for one bot. */
 export function useBotActions(bot: Bot) {
-  const { state, refresh } = useDashboard();
+  const { state, refresh, prefs } = useDashboard();
   const { confirm, toast } = useFeedback();
   const [busy, setBusy] = useState(false);
   const broker = state?.brokers.find((b) => b.id === bot.broker_account_id);
@@ -67,6 +68,7 @@ export function useBotActions(bot: Bot) {
     if (
       broker &&
       !broker.is_demo &&
+      prefs.confirm_real_orders &&
       !(await confirm({
         title: `Send a real-money ${action.toUpperCase()} order?`,
         description: `${bot.symbol} on ${broker.label}. This uses real money and passes through Risk Guard first.`,
@@ -111,7 +113,8 @@ export function useBotActions(bot: Bot) {
 // ---------------------------------------------------------------------------
 
 export function BotForm({ brokers, onDone }: { brokers: PublicBroker[]; onDone: () => void }) {
-  const { refresh } = useDashboard();
+  const { refresh, prefs } = useDashboard();
+  const defaults = prefs.bot_defaults;
   const params = useSearchParams();
   const router = useRouter();
   const presetStrategy = params.get("strategy");
@@ -129,11 +132,12 @@ export function BotForm({ brokers, onDone }: { brokers: PublicBroker[]; onDone: 
   const broker = brokers.find((b) => b.id === brokerId);
   const [symbol, setSymbol] = useState(params.get("data_symbol") ?? "frxEURUSD");
   const [dataSymbol, setDataSymbol] = useState(params.get("data_symbol") ?? "frxEURUSD");
-  const [timeframe, setTimeframe] = useState(Number(params.get("timeframe") ?? 3600));
+  const [timeframe, setTimeframe] = useState(Number(params.get("timeframe") ?? defaults.timeframe));
   const [strategyId, setStrategyId] = useState(presetStrategy ?? STRATEGIES[0]!.id);
   const def = getStrategy(strategyId)!;
   const [strategyParams, setStrategyParams] = useState<Record<string, number>>({ ...defaultParams(def), ...presetParams });
-  const [risk, setRisk] = useState<RiskValue>(riskValueOf());
+  const [risk, setRisk] = useState<RiskValue>(riskValueOf(defaults));
+  const [startNow, setStartNow] = useState(!defaults.start_paused);
   const [multiplier, setMultiplier] = useState<number>(AUTO_MULTIPLIER);
   const [priceSource, setPriceSource] = useState<"broker" | "deriv">("broker");
   const [busy, setBusy] = useState(false);
@@ -166,6 +170,9 @@ export function BotForm({ brokers, onDone }: { brokers: PublicBroker[]; onDone: 
         strategy_params: source === "builtin" ? strategyParams : undefined,
         ...riskBody(risk),
         deriv_multiplier: multiplier,
+        start: startNow,
+        // Bot defaults (Settings): protect profits on new bots.
+        ...(defaults.trail ? { trail: DEFAULT_TRAIL } : {}),
       });
       await refresh();
       onDone();
@@ -313,9 +320,14 @@ export function BotForm({ brokers, onDone }: { brokers: PublicBroker[]; onDone: 
         )}
       </div>
 
+      <label className="flex items-center gap-3 text-sm">
+        <input type="checkbox" checked={startNow} onChange={(e) => setStartNow(e.target.checked)} className="h-5 w-5 accent-[#85BB65]" />
+        Start trading as soon as it&apos;s created
+      </label>
+
       {error && <p className="text-sm text-loss">{error}</p>}
       <Button type="submit" className="w-full" disabled={busy || Boolean(riskError(risk))}>
-        {busy ? "Creating…" : broker?.is_demo === false ? "Create bot on real account" : "Create bot"}
+        {busy ? "Creating…" : `${startNow ? "Create and start bot" : "Create bot (paused)"}${broker?.is_demo === false ? " on real account" : ""}`}
       </Button>
     </form>
   );

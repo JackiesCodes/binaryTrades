@@ -4,6 +4,8 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 
 import { markDashboardShown } from "@/components/perf-reporter";
 import { api, CACHE_KEY } from "@/lib/client";
+import { DEVICE_EVENT, devicePrefs, pollMs } from "@/lib/device-prefs";
+import { DEFAULT_PREFS, prefsOf, type UserPrefs } from "@/lib/prefs";
 import { scopeOf, type Scope } from "@/lib/scope";
 import type { DashboardState, PublicBroker } from "@/lib/trading/state";
 import type { Book } from "@/lib/trading/types";
@@ -27,15 +29,17 @@ interface DashboardContextValue {
   failures: number;
   /** The browser's own view of the network. */
   online: boolean;
+  /** The user's choices from Settings (defaults until the first data arrives). */
+  prefs: UserPrefs;
 }
 
 const DashboardContext = createContext<DashboardContextValue | null>(null);
 
 const SCOPE_KEY = "bt:scope";
 
-// The engine updates once a minute; your own actions refresh straight away. Every 15 s keeps the
-// screen current without a request every few seconds from every open dashboard.
-const STATE_POLL_MS = 15_000;
+// The engine updates once a minute; your own actions refresh straight away. Every 15 s (or what
+// Settings → Appearance & data says for this device) keeps the screen current without a request
+// every few seconds from every open dashboard.
 const TICK_MS = 60_000;
 
 /** The last dashboard data, kept on this device so the next visit opens instantly (cleared on sign-out). */
@@ -146,6 +150,27 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
     if (account && state && !state.brokers.some((b) => b.id === account)) setAccountState(null);
   }, [account, state]);
   const scope = useMemo(() => (state ? scopeOf(state.brokers, view, account) : null), [state, view, account]);
+  const prefs = useMemo(() => (state ? prefsOf(state.settings.prefs) : DEFAULT_PREFS), [state]);
+
+  // Settings → "Open on": all demo, all real or one account, instead of the last choice (once per visit).
+  const opened = useRef(false);
+  useEffect(() => {
+    if (opened.current || !state) return;
+    opened.current = true;
+    const open = prefsOf(state.settings.prefs).dashboard_open;
+    if (open === "real" || open === "demo") {
+      viewChosen.current = true;
+      setViewState(open);
+      setAccountState(null);
+    } else if (open !== "last") {
+      const b = state.brokers.find((x) => x.id === open);
+      if (b) {
+        viewChosen.current = true;
+        setViewState(b.is_demo ? "demo" : "real");
+        setAccountState(b.id);
+      }
+    }
+  }, [state]);
 
   // Opening the site shows the last data from this device straight away, then updates it.
   useEffect(() => {
@@ -171,11 +196,18 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
     // (bots keep running through the server's own every-minute job).
     const visible = () => document.visibilityState === "visible";
     void refresh();
-    const poll = setInterval(() => visible() && refresh(), STATE_POLL_MS);
+    let poll = setInterval(() => visible() && refresh(), pollMs());
+    const onDevice = () => {
+      clearInterval(poll);
+      poll = setInterval(() => visible() && refresh(), pollMs());
+    };
+    window.addEventListener(DEVICE_EVENT, onDevice);
 
     // While the dashboard is open it also drives the bot runner. For 24/7
     // operation point a scheduler at /api/cron/tick (see README).
     const tick = async () => {
+      // Data saver: the server's own every-minute job runs the bots; this device only watches.
+      if (devicePrefs().data_saver) return;
       try {
         const report = await api<{ at: string }>("/api/engine/tick", "POST");
         setLastTick(report.at);
@@ -201,6 +233,7 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
     return () => {
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
+      window.removeEventListener(DEVICE_EVENT, onDevice);
       clearInterval(poll);
       clearInterval(tickTimer);
       document.removeEventListener("visibilitychange", onVisible);
@@ -208,7 +241,7 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
   }, [refresh]);
 
   return (
-    <DashboardContext.Provider value={{ state, error, refresh, view, setView, account, setAccount, scope, lastTick, updatedAt, failures, online }}>
+    <DashboardContext.Provider value={{ state, error, refresh, view, setView, account, setAccount, scope, lastTick, updatedAt, failures, online, prefs }}>
       {children}
     </DashboardContext.Provider>
   );

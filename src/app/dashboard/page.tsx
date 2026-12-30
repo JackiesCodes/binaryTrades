@@ -304,7 +304,7 @@ function GettingStarted() {
   const user = state.meta.user;
   const hasDemo = state.brokers.some((b) => b.is_demo);
   const steps = [
-    { done: user.email_verified, label: "Confirm your email", href: "/dashboard/account", hint: "Needed before connecting a broker." },
+    { done: user.email_verified, label: "Confirm your email", href: "/dashboard/settings?s=profile", hint: "Needed before connecting a broker." },
     { done: state.brokers.length > 0, label: "Connect a demo account", href: "/dashboard/brokers?connect=1", hint: "Deriv or any MetaTrader 5 broker." },
     {
       done: state.bots.length > 0,

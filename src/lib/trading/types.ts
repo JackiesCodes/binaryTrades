@@ -1,3 +1,5 @@
+import type { UserPrefs } from "@/lib/prefs";
+
 import type { TradingHours } from "@/lib/trading/hours";
 import type { TrailConfig } from "@/lib/trading/trail";
 
@@ -212,6 +214,12 @@ export interface Settings {
   max_trades_per_bot: number;
   default_risk_percent: number;
   books: Record<Book, BookState>;
+  /** Day start and peak of each account, for per-account limits (by broker account id). */
+  account_books: Record<string, BookState>;
+  /** The user's choices from Settings (always filled in with defaults when read). */
+  prefs: UserPrefs;
+  /** What has been sent already, so each email/report goes once. */
+  marks: NotifyMarks;
   updated_at: string;
 }
 
@@ -275,6 +283,17 @@ export interface MarketsState {
 }
 
 /** What a device wants to be notified about. */
+export interface NotifyMarks {
+  /** Local date the daily summary email went out for. */
+  summary_email_on?: string;
+  /** Local date (a Sunday) the weekly report went out for. */
+  weekly_on?: string;
+  /** Broker accounts not answering: since when, and whether the user was told. */
+  broker_down?: Record<string, { since: string; warned: boolean }>;
+  /** Hashed ids of browsers that have signed in, for the new-sign-in email. */
+  devices?: string[];
+}
+
 export interface PushTopics {
   alerts: boolean;
   trades: boolean;
@@ -282,6 +301,10 @@ export interface PushTopics {
   problems?: boolean;
   /** One message each evening with the day's results. */
   summary?: boolean;
+  /** Sunday's week per bot and per account (off unless chosen). */
+  weekly?: boolean;
+  /** An account stops answering for 10 minutes. */
+  broker?: boolean;
 }
 
 /** One browser or phone that receives push notifications (Web Push). */

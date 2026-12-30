@@ -153,3 +153,11 @@
     background: transparent;
   }
 }
+
+/* Settings → Data saver: no animations or transitions (less work for slow phones). */
+html.data-saver *,
+html.data-saver *::before,
+html.data-saver *::after {
+  animation: none !important;
+  transition: none !important;
+}

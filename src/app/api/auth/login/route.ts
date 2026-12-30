@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { setSessionCookie } from "@/lib/auth/cookie";
+import { noteSignIn } from "@/lib/auth/new-device";
 import { authenticate, clientIp, getUserByEmail, rateLimited } from "@/lib/auth/users";
 import { getStore, log } from "@/lib/trading/store";
 import { jsonError } from "@/lib/http";
@@ -46,5 +47,7 @@ export async function POST(request: Request) {
     await new Promise((r) => setTimeout(r, 400)); // slow down guessing
     return jsonError(401, email ? "WRONG_EMAIL_OR_PASSWORD" : "WRONG_PASSWORD");
   }
-  return setSessionCookie(NextResponse.json({ ok: true, needs_email: !user.email }), user);
+  const response = await setSessionCookie(NextResponse.json({ ok: true, needs_email: !user.email }), user);
+  await noteSignIn(request, response, user);
+  return response;
 }

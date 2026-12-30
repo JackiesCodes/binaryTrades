@@ -23,7 +23,7 @@ export const GET = withUser(async (user) => {
 });
 
 const topics = z
-  .object({ alerts: z.boolean(), trades: z.boolean(), problems: z.boolean().optional(), summary: z.boolean().optional() })
+  .object({ alerts: z.boolean(), trades: z.boolean(), problems: z.boolean().optional(), summary: z.boolean().optional(), weekly: z.boolean().optional(), broker: z.boolean().optional() })
   .strict();
 const subscribeSchema = z
   .object({

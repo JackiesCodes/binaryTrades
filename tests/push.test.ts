@@ -105,7 +105,7 @@ describe("which events notify", () => {
     });
     expect(messageForLog("warn", "Max drawdown reached — paused 2 real-account bot(s) until you restart them")?.topic).toBe("problems");
     expect(messageForLog("warn", "MT5 open command was not confirmed by the bridge within 3 minutes")?.topic).toBe("problems");
-    expect(messageForLog("warn", "Password changed — other devices were signed out")).toMatchObject({ msg: { title: "Account security", url: "/dashboard/account" } });
+    expect(messageForLog("warn", "Password changed — other devices were signed out")).toMatchObject({ msg: { title: "Account security", url: "/dashboard/settings?s=security" } });
     expect(messageForLog("warn", "Signed out all other devices")?.msg.title).toBe("Account security");
     expect(messageForLog("warn", "Gold bot: buy signal rejected — max open trades reached")).toBeNull();
     expect(messageForLog("warn", "Couldn't email a price alert: timeout")).toBeNull();

@@ -14,11 +14,11 @@ const trade = (over: Partial<Trade>): Trade =>
 describe("local time", () => {
   it("gives the device's own date and hour, UTC for an unknown zone", () => {
     const at = new Date("2026-11-23T19:30:00Z");
-    expect(localTime(at, "Africa/Johannesburg")).toEqual({ date: "2026-11-23", hour: 21 });
-    expect(localTime(at, "Asia/Tokyo")).toEqual({ date: "2026-11-24", hour: 4 });
-    expect(localTime(at, "America/New_York")).toEqual({ date: "2026-11-23", hour: 14 });
-    expect(localTime(at, "Not/AZone")).toEqual({ date: "2026-11-23", hour: 19 });
-    expect(localTime(at, null)).toEqual({ date: "2026-11-23", hour: 19 });
+    expect(localTime(at, "Africa/Johannesburg")).toMatchObject({ date: "2026-11-23", hour: 21 });
+    expect(localTime(at, "Asia/Tokyo")).toMatchObject({ date: "2026-11-24", hour: 4 });
+    expect(localTime(at, "America/New_York")).toMatchObject({ date: "2026-11-23", hour: 14 });
+    expect(localTime(at, "Not/AZone")).toMatchObject({ date: "2026-11-23", hour: 19 });
+    expect(localTime(at, null)).toMatchObject({ date: "2026-11-23", hour: 19 });
   });
 });
 

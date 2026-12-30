@@ -21,6 +21,7 @@ import { SCRIPT_REFERENCE, SCRIPT_TEMPLATES, looksLikePine } from "@/lib/strateg
 import { AUTO_MULTIPLIER, DATA_SYMBOLS, TIMEFRAMES, timeframeLabel } from "@/lib/trading/symbols";
 import type { PublicBroker } from "@/lib/trading/state";
 import { sanitizeTrail, type TrailConfig } from "@/lib/trading/trail";
+import { DEFAULT_TRAIL } from "@/lib/prefs";
 import type { Bot } from "@/lib/trading/types";
 import { cn } from "@/lib/utils";
 
@@ -43,7 +44,7 @@ export default function ScriptsPage() {
 }
 
 function ScriptStudio() {
-  const { state, refresh } = useDashboard();
+  const { state, refresh, prefs } = useDashboard();
   const { toast } = useFeedback();
   const search = useSearchParams();
   const editingId = search.get("bot");
@@ -56,11 +57,11 @@ function ScriptStudio() {
   const [atrMult, setAtrMult] = useState(2);
   const [rr, setRr] = useState(2);
   // Shared by Test and Create bot, so a test risks what the bot will (e.g. Fixed $20 per trade).
-  const [risk, setRisk] = useState<RiskValue>(riskValueOf());
+  const [risk, setRisk] = useState<RiskValue>(riskValueOf(prefs.bot_defaults));
   // Protect profits, also shared: the test trails winners exactly as the bot will.
-  const [trail, setTrail] = useState<TrailConfig | null>(null);
+  const [trail, setTrail] = useState<TrailConfig | null>(prefs.bot_defaults.trail ? { ...DEFAULT_TRAIL } : null);
   const [dataSymbol, setDataSymbol] = useState("R_75");
-  const [timeframe, setTimeframe] = useState(3600);
+  const [timeframe, setTimeframe] = useState(prefs.bot_defaults.timeframe);
   const [busy, setBusy] = useState<"check" | "test" | "deploy" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [check, setCheck] = useState<CheckResult | null>(null);
@@ -543,7 +544,7 @@ function DeployPanel({
   onBusy: (b: boolean) => void;
   onError: (e: string | null) => void;
 }) {
-  const { state, refresh } = useDashboard();
+  const { state, refresh, prefs } = useDashboard();
   const { confirm, toast } = useFeedback();
   const router = useRouter();
   const [name, setName] = useState("");
@@ -553,7 +554,7 @@ function DeployPanel({
   const [mt5Edited, setMt5Edited] = useState(false);
   const [priceSource, setPriceSource] = useState<"broker" | "deriv">("broker");
   const [multiplier, setMultiplier] = useState<number>(AUTO_MULTIPLIER);
-  const [startNow, setStartNow] = useState(true);
+  const [startNow, setStartNow] = useState(!prefs.bot_defaults.start_paused);
   const isMt5 = usesOwnSymbols(broker?.kind);
   const platform = brokerKindName(broker?.kind ?? "mt5");
   const killOn = state?.settings.kill_switch ?? false;

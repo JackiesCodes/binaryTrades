@@ -1,5 +1,6 @@
 "use client";
 
+import { useDashboard } from "@/components/app/dashboard-context";
 import { selectClass } from "@/components/app/widgets";
 import { WEEKDAYS, hoursLabel, type TradingHours } from "@/lib/trading/hours";
 import { cn } from "@/lib/utils";
@@ -18,6 +19,8 @@ function browserZone(): string {
 /** "Only trade during set hours": when the bot may open new trades. */
 export function TradingHoursField({ value, onChange }: { value: TradingHours | null; onChange: (v: TradingHours | null) => void }) {
   const on = value !== null;
+  // Settings → Profile → Time zone, when chosen; else this device's.
+  const zone = useDashboard().prefs.timezone ?? browserZone();
   return (
     <div className="grid gap-2">
       <label className="flex min-h-10 cursor-pointer items-center gap-3">
@@ -25,7 +28,7 @@ export function TradingHoursField({ value, onChange }: { value: TradingHours | n
           type="checkbox"
           className="peer sr-only"
           checked={on}
-          onChange={(e) => onChange(e.target.checked ? { from: 8, to: 20, days: [1, 2, 3, 4, 5], tz: browserZone() } : null)}
+          onChange={(e) => onChange(e.target.checked ? { from: 8, to: 20, days: [1, 2, 3, 4, 5], tz: zone } : null)}
         />
         <span
           aria-hidden
@@ -89,12 +92,12 @@ export function TradingHoursField({ value, onChange }: { value: TradingHours | n
           </div>
           <p className="text-[11px] text-muted-foreground">
             Times are in {value.tz.replace(/_/g, " ")}
-            {value.tz !== browserZone() && (
+            {value.tz !== zone && (
               <>
                 {" "}
                 ·{" "}
-                <button type="button" className="font-semibold text-profit hover:underline" onClick={() => onChange({ ...value, tz: browserZone() })}>
-                  use {browserZone().replace(/_/g, " ")}
+                <button type="button" className="font-semibold text-profit hover:underline" onClick={() => onChange({ ...value, tz: zone })}>
+                  use {zone.replace(/_/g, " ")}
                 </button>
               </>
             )}

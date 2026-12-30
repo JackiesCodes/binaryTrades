@@ -1,5 +1,7 @@
 // Browser-side helpers shared by the dashboard pages.
 
+import { roundAmounts } from "@/lib/device-prefs";
+
 const MESSAGES: Record<string, string> = {
   UNAUTHENTICATED: "Your session expired — please sign in again.",
   WRONG_EMAIL_OR_PASSWORD: "That email and password don't match an account.",
@@ -171,7 +173,9 @@ export function brokerOptionLabel(b: { label: string; kind: string; is_demo: boo
 export function money(value: number | null | undefined, currency = "USD", signed = false): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return "—";
   const symbol = currency === "USD" ? "$" : `${currency} `;
-  const abs = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Math.abs(value));
+  // Settings → Appearance & data: "rounded" drops the cents from 1,000 up on phones.
+  const digits = Math.abs(value) >= 1000 && roundAmounts() ? 0 : 2;
+  const abs = new Intl.NumberFormat("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(Math.abs(value));
   const sign = value < 0 ? "-" : signed && value > 0 ? "+" : "";
   return `${sign}${symbol}${abs}`;
 }

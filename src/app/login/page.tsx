@@ -36,7 +36,7 @@ function LoginForm() {
       const next = params.get("next");
       clearCachedState(); // a different person may have used this device before
       window.location.href = res.needs_email
-        ? "/dashboard/account"
+        ? "/dashboard/settings?s=profile"
         : next?.startsWith("/") && !next.startsWith("//")
           ? next
           : "/dashboard";

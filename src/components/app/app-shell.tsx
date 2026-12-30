@@ -19,7 +19,7 @@ import {
   ScrollText,
   Search,
   ShieldCheck,
-  UserRound,
+  Settings,
   Users,
   Wallet,
 } from "lucide-react";
@@ -63,7 +63,7 @@ const NAV_GROUPS: NavItem[][] = [
   ],
 ];
 const ALL_NAV = NAV_GROUPS.flat();
-const ACCOUNT_NAV: NavItem = { href: "/dashboard/account", label: "Account", short: "Account", icon: UserRound };
+const ACCOUNT_NAV: NavItem = { href: "/dashboard/settings", label: "Settings", short: "Settings", icon: Settings };
 const ADMIN_NAV: NavItem = { href: "/dashboard/admin", label: "Admin", short: "Admin", icon: Users };
 
 function useIsAdmin() {
@@ -432,7 +432,7 @@ function Profile() {
   const ok = !error && Boolean(lastTick);
   const { props, tip } = useHoverTip(`Account · ${ok ? "engine on" : "engine connecting"}`, "below");
   return (
-    <Link href="/dashboard/account" aria-label={`Account: ${name}`} className="flex shrink-0 items-center gap-2.5 rounded-xl pl-1 lg:pr-1" {...props}>
+    <Link href="/dashboard/settings" aria-label={`Settings: ${name}`} className="flex shrink-0 items-center gap-2.5 rounded-xl pl-1 lg:pr-1" {...props}>
       {tip}
       <span className="relative flex h-9 w-9 items-center justify-center rounded-full bg-profit/15 text-sm font-semibold text-profit lg:h-10 lg:w-10">
         {initials || "·"}
@@ -615,7 +615,7 @@ function AccountBanner() {
     return (
       <div className="bg-gold/10 px-4 py-2 text-center text-xs text-gold sm:text-sm">
         Add your email address to finish upgrading your account.{" "}
-        <Link href="/dashboard/account" className="font-semibold underline">
+        <Link href="/dashboard/settings?s=profile" className="font-semibold underline">
           Add email
         </Link>
       </div>

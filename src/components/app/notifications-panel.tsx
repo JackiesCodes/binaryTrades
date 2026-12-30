@@ -87,7 +87,9 @@ const TOPICS: Array<{ key: keyof PushTopics; label: string; about: string }> = [
   { key: "alerts", label: "Price alerts", about: "When a price alert on the Markets page is reached" },
   { key: "trades", label: "Trades", about: "When a bot opens or closes a trade" },
   { key: "problems", label: "Problems", about: "A bot paused or failing, a refused order, the kill switch, or a security change on your account" },
-  { key: "summary", label: "Daily summary", about: "Each evening at 9 pm: trades closed today, wins and P&L, positions still open" },
+  { key: "summary", label: "Daily summary", about: "Each evening (time set below): trades closed today, wins and P&L, positions still open" },
+  { key: "weekly", label: "Weekly report", about: "Each Sunday: the week per account and per bot" },
+  { key: "broker", label: "Broker disconnected", about: "An account stops answering for 10 minutes" },
 ];
 
 /** Turn push notifications on for this phone or computer, choose what they're about, manage devices. */
@@ -278,7 +280,7 @@ function DeviceRow({
       </div>
       <div className="mt-2.5 grid gap-1.5">
         {TOPICS.map((t) => {
-          const on = d.topics?.[t.key] !== false;
+          const on = t.key === "weekly" ? d.topics?.weekly === true : d.topics?.[t.key] !== false;
           return (
             <label key={t.key} className="flex min-h-10 cursor-pointer items-center gap-3 rounded-lg px-1">
               <input
