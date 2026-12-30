@@ -128,7 +128,44 @@ async function spec(c: ApiCredentials, symbol: string): Promise<Json> {
   return s;
 }
 
-const tick = (c: ApiCredentials, symbol: string) => rpc<Json>(c, "/SymbolInfoTick", { symbol });
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Makes sure MT5 knows the symbol and has it in Market Watch (MT5 only streams prices and downloads history
+ * for symbols there). A wrong name gets a clear error with the account's similar names, e.g. XAUUSD → XAUUSDm.
+ */
+const ready = new Map<string, number>();
+export async function prepareSymbol(c: ApiCredentials, symbol: string): Promise<void> {
+  const key = `${c.terminal_id}|${symbol}`;
+  if (Date.now() - (ready.get(key) ?? 0) < 600_000) return;
+  const exist = await rpc<Json>(c, "/SymbolExist", { name: symbol }).catch(() => null);
+  if (exist && exist.exists === false) {
+    const all = await rpc<Json>(c, "/SymbolList").catch(() => null);
+    const names: string[] = Array.isArray(all?.symbols) ? all.symbols : Array.isArray(all?.symbolsList) ? all.symbolsList : [];
+    const base = symbol.toUpperCase().replace(/[^A-Z0-9]/g, "");
+    const like = names.filter((n) => n.toUpperCase().replace(/[^A-Z0-9]/g, "").startsWith(base)).slice(0, 5);
+    throw new BrokerError(
+      `${symbol} isn't a symbol on this MT5 account.${like.length ? ` Similar: ${like.join(", ")} — set the bot's symbol to the right one.` : " Use the exact name from your MT5 Market Watch (on Exness often with an “m”, e.g. XAUUSDm)."}`,
+    );
+  }
+  await rpc(c, "/SymbolSelect", { symbol, select: "true" }).catch(() => undefined);
+  ready.set(key, Date.now());
+}
+
+const notReady = (m: string) => /HistoryNotReady|still downloading|not synchroni[sz]ed|4066|4073/i.test(m);
+
+const tick = async (c: ApiCredentials, symbol: string) => {
+  await prepareSymbol(c, symbol);
+  try {
+    return await rpc<Json>(c, "/SymbolInfoTick", { symbol });
+  } catch (error) {
+    // Right after a symbol is added to Market Watch its first price can take a moment.
+    await sleep(1500);
+    return rpc<Json>(c, "/SymbolInfoTick", { symbol }).catch(() => {
+      throw error;
+    });
+  }
+};
 
 /** MT5 trade return codes that mean the request went through. */
 const DONE = new Set([10008, 10009, 10010, 10025]);
@@ -252,7 +289,22 @@ export const metarpc: BrokerAdapter = {
   closedResult: (c, t) => resultOf(c, t),
 
   async candles(c, symbol, timeframe, count): Promise<Candle[]> {
-    const data = await rpc<Json>(c, "/PriceHistory", { symbol, timeframe: mt5Timeframe(timeframe), maxBars: Math.min(Math.max(count, 1), 5000) });
+    await prepareSymbol(c, symbol);
+    const query = { symbol, timeframe: mt5Timeframe(timeframe), maxBars: Math.min(Math.max(count, 1), 5000) };
+    let data: Json | null = null;
+    // The first request for a symbol makes MT5 download its history from the broker: wait for it a little.
+    for (let attempt = 0; attempt < 4 && !data; attempt++) {
+      try {
+        data = await rpc<Json>(c, "/PriceHistory", query);
+      } catch (error) {
+        if (!notReady((error as Error).message)) throw error;
+        if (attempt === 3) {
+          throw new BrokerError(`MT5 is still downloading ${symbol} price history from the broker (normal the first time a symbol is used). The bot tries again on the next candle.`);
+        }
+        await sleep(2500);
+      }
+    }
+    if (!data) return [];
     const seen = new Set<number>();
     const out: Candle[] = [];
     for (const b of (data.bars ?? []) as Json[]) {

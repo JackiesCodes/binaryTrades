@@ -107,6 +107,30 @@ describe("MetaRPC", () => {
     expect([mt5Timeframe(60), mt5Timeframe(3600), mt5Timeframe(14400), mt5Timeframe(86400)]).toEqual([1, 16385, 16388, 16408]);
   });
 
+  it("suggests the account's own name when the symbol doesn't exist (XAUUSD → XAUUSDm)", async () => {
+    mockFetch([
+      [/SymbolExist/, () => ({ data: { exists: false } })],
+      [/SymbolList/, () => ({ data: { symbols: ["EURUSDm", "XAUUSDm", "XAUEURm", "BTCUSDm"] } })],
+    ]);
+    await expect(metarpc.candles({ ...c, terminal_id: "guid-x" }, "XAUUSD", 60, 10)).rejects.toThrow("XAUUSD isn't a symbol on this MT5 account. Similar: XAUUSDm");
+  });
+
+  it("adds the symbol to Market Watch and waits while MT5 downloads its history", async () => {
+    let tries = 0;
+    const calls = mockFetch([
+      [/SymbolExist/, () => ({ data: { exists: true } })],
+      [/SymbolSelect/, () => ({ data: { success: true } })],
+      [/PriceHistory/, () =>
+        ++tries === 1
+          ? { data: null, error: { errorCode: "CommandType_MarketInfoPriceHistory_HistoryNotReady", errorMessage: "History for XAUUSD is still downloading from the broker. Try again in a moment." } }
+          : { data: { bars: [{ timeUtc: 1798610400, open: 1, high: 2, low: 0.5, close: 1.5 }] } }],
+    ]);
+    const k = await metarpc.candles({ ...c, terminal_id: "guid-y" }, "XAUUSD", 60, 1);
+    expect(k).toHaveLength(1);
+    expect(tries).toBe(2);
+    expect(calls.some((x) => x.url.includes("SymbolSelect?symbol=XAUUSD&select=true"))).toBe(true);
+  }, 10_000);
+
   it("recognises MetaRPC keys", () => {
     expect(looksLikeMetaRpcKey(KEY)).toBe(true);
     expect(looksLikeMetaRpcKey("eyJhbGciOiJIUzI1NiJ9.x.y")).toBe(false);
