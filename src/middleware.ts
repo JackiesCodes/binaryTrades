@@ -10,6 +10,7 @@ const PUBLIC_PREFIXES = [
   "/api/mt5/",
   "/api/cron/",
   "/api/status",
+  "/api/client-perf",
   "/downloads/",
   "/icons/",
   "/legal/",

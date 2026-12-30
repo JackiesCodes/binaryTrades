@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 
+import { markDashboardShown } from "@/components/perf-reporter";
 import { api, CACHE_KEY } from "@/lib/client";
 import type { DashboardState } from "@/lib/trading/state";
 import type { Book } from "@/lib/trading/types";
@@ -91,6 +92,7 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
       etag.current = res.headers.get("etag");
       saveCachedState(next);
       setState(next);
+      markDashboardShown();
       setError(null);
       setFailures(0);
       setUpdatedAt(Date.now());
@@ -114,7 +116,10 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
   // Opening the site shows the last data from this device straight away, then updates it.
   useEffect(() => {
     const cached = loadCachedState();
-    if (cached) setState((current) => current ?? cached);
+    if (cached) {
+      setState((current) => current ?? cached);
+      markDashboardShown();
+    }
   }, []);
 
   useEffect(() => {
