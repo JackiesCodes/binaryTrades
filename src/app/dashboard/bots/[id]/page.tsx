@@ -16,7 +16,7 @@ import { EmptyState, PageSkeleton, Panel, selectClass } from "@/components/app/w
 import { AsideTitle, FieldBox, KV, PositionCard, RangePills, Strip, Switcher, Workspace } from "@/components/app/workspace";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { brokerKindName, brokerOptionLabel, money, pnlClass, price, timeAgo } from "@/lib/client";
+import { brokerKindName, brokerOptionLabel, money, pnlClass, price, SYMBOL_HINTS, timeAgo, usesOwnSymbols } from "@/lib/client";
 import { getStrategy } from "@/lib/strategies";
 import { DATA_SYMBOLS, timeframeLabel, tradeSizeLabel } from "@/lib/trading/symbols";
 import type { TradingHours } from "@/lib/trading/hours";
@@ -58,6 +58,7 @@ function BotView({ bot }: { bot: Bot }) {
   const [hours, setHours] = useState<TradingHours | null>(bot.trading_hours ?? null);
   const [trail, setTrail] = useState<TrailConfig | null>(bot.trail ?? null);
   const [size, setSize] = useState<number>(bot.deriv_multiplier);
+  const [symbol, setSymbol] = useState(bot.symbol);
   const [selected, setSelected] = useState<Trade | null>(null);
   const [now] = useState(() => Math.floor(Date.now() / 1000));
 
@@ -67,7 +68,8 @@ function BotView({ bot }: { bot: Bot }) {
     setHours(bot.trading_hours ?? null);
     setTrail(bot.trail ?? null);
     setSize(bot.deriv_multiplier);
-  }, [bot.risk_percent, bot.risk_amount, bot.broker_account_id, bot.deriv_multiplier, JSON.stringify(bot.trading_hours ?? null), JSON.stringify(bot.trail ?? null)]); // eslint-disable-line react-hooks/exhaustive-deps
+    setSymbol(bot.symbol);
+  }, [bot.symbol, bot.risk_percent, bot.risk_amount, bot.broker_account_id, bot.deriv_multiplier, JSON.stringify(bot.trading_hours ?? null), JSON.stringify(bot.trail ?? null)]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!state) return null;
   const s = botStats(bot, state.open_trades, state.closed_trades);
@@ -87,7 +89,8 @@ function BotView({ bot }: { bot: Bot }) {
   const trailChanged = JSON.stringify(trail) !== JSON.stringify(bot.trail ?? null);
   const trailInvalid = trail !== null && !(trail.start_r >= 0.1 && trail.start_r <= 20 && trail.distance_r >= 0.1 && trail.distance_r <= 20);
   const sizeChanged = size !== bot.deriv_multiplier;
-  const dirty = riskChanged || hoursChanged || trailChanged || sizeChanged || account !== (bot.broker_account_id ?? "");
+  const symbolChanged = symbol.trim() !== bot.symbol && symbol.trim().length > 0;
+  const dirty = symbolChanged || riskChanged || hoursChanged || trailChanged || sizeChanged || account !== (bot.broker_account_id ?? "");
   const check = describeCheck(bot, timeframeLabel(bot.timeframe));
   const tv = bot.source === "tradingview" || /function\s+onAlert\s*\(/.test(bot.strategy?.code ?? "");
   const list_ = list === "open" ? s.open : s.closed.slice().reverse();
@@ -100,6 +103,7 @@ function BotView({ bot }: { bot: Bot }) {
         ...(hoursChanged ? { trading_hours: hours } : {}),
         ...(trailChanged ? { trail } : {}),
         ...(sizeChanged ? { deriv_multiplier: size } : {}),
+        ...(symbolChanged ? { symbol: symbol.trim() } : {}),
       },
       "Settings saved",
     );
@@ -186,6 +190,25 @@ function BotView({ bot }: { bot: Bot }) {
                       </option>
                     ))}
                   </select>
+                </label>
+                <label className="grid gap-1.5">
+                  <span className="text-xs text-muted-foreground">
+                    {broker && usesOwnSymbols(broker.kind) ? `${brokerKindName(broker.kind)} symbol` : "Market"}
+                    {s.open.length ? " · close its trade to change" : ""}
+                  </span>
+                  {broker && usesOwnSymbols(broker.kind) ? (
+                    <Input value={symbol} onChange={(e) => setSymbol(e.target.value)} disabled={s.open.length > 0} autoComplete="off" aria-label="Symbol" />
+                  ) : (
+                    <select className={selectClass} value={symbol} onChange={(e) => setSymbol(e.target.value)} disabled={s.open.length > 0}>
+                      {!DATA_SYMBOLS.some((d) => d.value === symbol) && <option value={symbol}>{symbol}</option>}
+                      {DATA_SYMBOLS.map((d) => (
+                        <option key={d.value} value={d.value}>
+                          {d.label}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  {broker && usesOwnSymbols(broker.kind) && <span className="text-[11px] text-muted-foreground">{SYMBOL_HINTS[broker.kind]}</span>}
                 </label>
                 {broker?.kind === "deriv" && <MultiplierField symbol={bot.symbol} value={size} onChange={setSize} />}
                 <TradingHoursField value={hours} onChange={setHours} />

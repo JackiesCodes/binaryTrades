@@ -10,7 +10,7 @@ import { hoursLabel, sanitizeHours } from "@/lib/trading/hours";
 import { sanitizeTrail, trailLabel } from "@/lib/trading/trail";
 import { forUser, getSettings, log } from "@/lib/trading/store";
 import type { Bot } from "@/lib/trading/types";
-import { allowedMultipliers, isAutoMultiplier, multiplierMessage } from "@/lib/trading/symbols";
+import { DATA_SYMBOLS, allowedMultipliers, guessDataSymbol, isAutoMultiplier, multiplierMessage } from "@/lib/trading/symbols";
 
 export const dynamic = "force-dynamic";
 
@@ -24,6 +24,8 @@ const patchSchema = z.object({
   /** 0 = Automatic trade size. */
   deriv_multiplier: z.coerce.number().int().min(0).max(10000).optional(),
   timeframe: z.coerce.number().int().positive().optional(),
+  /** The market as the broker names it (e.g. XAUUSDm on Exness MT5); Deriv bots pick from Deriv's markets. */
+  symbol: z.string().trim().min(1).max(30).optional(),
   price_source: z.enum(["deriv", "broker"]).optional(),
   strategy_params: z.record(z.coerce.number()).optional(),
   /** New source code for a script bot. */
@@ -86,9 +88,34 @@ export const PATCH = withUser<Ctx>(async (user, request, { params }) => {
     if ((await activeTrades(user.id, { bot_id: bot.id })).length) return jsonError(409, "CLOSE_TRADES_BEFORE_SWITCHING_ACCOUNT");
   }
 
+  if (patch.symbol !== undefined) {
+    if (patch.symbol === bot.symbol) delete patch.symbol;
+    else {
+      if ((await activeTrades(user.id, { bot_id: bot.id })).length) {
+        return jsonError(409, "CLOSE_TRADES_BEFORE_CHANGING_SYMBOL", "Close this bot's open trade before changing its symbol.");
+      }
+      const brokerId = patch.broker_account_id ?? bot.broker_account_id;
+      const broker = brokerId ? await store.brokers.get(brokerId) : null;
+      const known = (s: string) => DATA_SYMBOLS.some((d) => d.value === s);
+      if (!broker || broker.kind === "deriv") {
+        if (!known(patch.symbol)) return jsonError(400, "INVALID_REQUEST", { symbol: ["Choose one of Deriv's markets"] });
+        patch.data_symbol = patch.symbol;
+        const allowed = allowedMultipliers(patch.symbol);
+        const size = patch.deriv_multiplier ?? bot.deriv_multiplier;
+        if (allowed && !isAutoMultiplier(size) && !allowed.includes(size)) patch.deriv_multiplier = 0; // Automatic size on the new market
+      } else {
+        // The chart / Deriv price feed follows the new name when it maps to a known market (XAUUSDm → frxXAUUSD).
+        const guess = guessDataSymbol(patch.symbol);
+        if (known(guess)) patch.data_symbol = guess;
+      }
+      patch.last_check = null;
+    }
+  }
+
   if (patch.deriv_multiplier !== undefined) {
-    const allowed = allowedMultipliers(bot.symbol);
-    if (allowed && !isAutoMultiplier(patch.deriv_multiplier) && !allowed.includes(patch.deriv_multiplier)) return jsonError(400, "BAD_MULTIPLIER", multiplierMessage(bot.symbol, patch.deriv_multiplier, allowed));
+    const market = patch.symbol ?? bot.symbol;
+    const allowed = allowedMultipliers(market);
+    if (allowed && !isAutoMultiplier(patch.deriv_multiplier) && !allowed.includes(patch.deriv_multiplier)) return jsonError(400, "BAD_MULTIPLIER", multiplierMessage(market, patch.deriv_multiplier, allowed));
   }
 
   if (patch.status === "running") {
@@ -101,6 +128,7 @@ export const PATCH = withUser<Ctx>(async (user, request, { params }) => {
 
   const updated = await store.bots.update(bot.id, patch);
   if (script !== undefined) await log("info", `Bot "${bot.name}" script updated`, { user_id: user.id, bot_id: bot.id });
+  if (patch.symbol) await log("info", `Bot "${bot.name}" symbol: ${bot.symbol} → ${patch.symbol}`, { user_id: user.id, bot_id: bot.id });
   if (trail !== undefined) {
     await log("info", `Bot "${bot.name}" protect profits: ${patch.trail ? trailLabel(patch.trail) : "off (fixed stop)"}`, { user_id: user.id, bot_id: bot.id });
   }

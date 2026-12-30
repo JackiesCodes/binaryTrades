@@ -123,6 +123,13 @@ describe("binaryTrades as one system", () => {
       { params: { id: bot.id } },
     );
     expect(patched.status).toBe(200);
+    // Changing the market while a bot is flat works; to a market Deriv doesn't have it's refused.
+    const sym = (symbol: string) =>
+      updateBot(new Request("http://localhost/x", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ symbol }) }), { params: { id: bot.id } });
+    expect((await sym("XAUUSDm")).status).toBe(400);
+    const switched = await sym("frxEURUSD");
+    expect(await switched.json()).toMatchObject({ symbol: "frxEURUSD", data_symbol: "frxEURUSD" });
+    expect(await (await sym("frxXAUUSD")).json()).toMatchObject({ symbol: "frxXAUUSD", data_symbol: "frxXAUUSD" });
 
     // 4. The cron tick: the setup on the latest closed candle opens one BUY at $20 risk.
     await runEngineTick();
