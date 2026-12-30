@@ -1,16 +1,14 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Octagon, ShieldCheck } from "lucide-react";
+import Link from "next/link";
+import { Octagon, Settings2, ShieldCheck } from "lucide-react";
 
 import { useDashboard } from "@/components/app/dashboard-context";
-import { useFeedback } from "@/components/app/feedback";
 import { useKillSwitch } from "@/components/app/kill-switch";
 import { AsideTitle, KV, Strip, Switcher, Workspace } from "@/components/app/workspace";
 import { PageSkeleton, Panel } from "@/components/app/widgets";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { api, money } from "@/lib/client";
+import { money } from "@/lib/client";
 
 const FIELDS = [
   {
@@ -30,34 +28,11 @@ const FIELDS = [
 
 type Key = (typeof FIELDS)[number]["key"];
 
+/** Today's numbers against the Risk Guard limits. The limits themselves are changed in Settings. */
 export default function RiskPage() {
-  const { state, refresh, view } = useDashboard();
-  const { toast } = useFeedback();
-  const [form, setForm] = useState<Record<Key, number> | null>(null);
-  const [saved, setSaved] = useState(false);
-  const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    if (state && !form) setForm(Object.fromEntries(FIELDS.map((f) => [f.key, state.settings[f.key]])) as Record<Key, number>);
-  }, [state, form]);
-
-  if (!state || !form) return <PageSkeleton />;
-
-  const save = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
-    try {
-      await api("/api/settings", "PATCH", form);
-      await refresh();
-      setSaved(true);
-      toast("Risk limits saved", "success");
-      setTimeout(() => setSaved(false), 2000);
-    } catch (err) {
-      toast((err as Error).message, "error");
-    } finally {
-      setBusy(false);
-    }
-  };
+  const { state, view, prefs } = useDashboard();
+  if (!state) return <PageSkeleton />;
+  const form = Object.fromEntries(FIELDS.map((f) => [f.key, state.settings[f.key]])) as Record<Key, number>;
 
   const book = view;
   const k = state.kpis[book];
@@ -95,9 +70,15 @@ export default function RiskPage() {
         <>
           <KillSwitchAside running={running} open={openTrades.length} atRisk={atRisk} unrealised={unrealised} />
           <div className="h-px bg-white/[0.06]" />
-          <p className="text-xs text-muted-foreground">Limits apply to real and demo accounts separately. Bots pause automatically when one is hit.</p>
-          <Button type="submit" form="risk-limits" disabled={busy} className="h-12 w-full text-[15px] font-bold">
-            {saved ? "Saved ✓" : busy ? "Saving…" : "Save limits"}
+          <p className="text-xs text-muted-foreground">
+            {prefs.per_account_limits
+              ? "Each account also has its own daily loss and drawdown limit (Settings → Risk Guard)."
+              : "Limits apply to real and demo accounts separately. Bots pause automatically when one is hit."}
+          </p>
+          <Button asChild variant="outline" className="h-12 w-full text-[15px] font-bold">
+            <Link href="/dashboard/settings?s=risk">
+              <Settings2 /> Change limits in Settings
+            </Link>
           </Button>
         </>
       }
@@ -107,16 +88,14 @@ export default function RiskPage() {
           <p className="text-sm text-muted-foreground">Connect a broker account to see its risk usage here.</p>
         </Panel>
       )}
-      <form id="risk-limits" onSubmit={save} className="flex flex-col gap-3.5">
+      <div className="flex flex-col gap-3.5">
         {FIELDS.map((f) => {
           const u = usage[f.key];
           const ratio = u ? Math.min(Math.max(u.ratio, 0), 1) : 0;
           return (
             <section key={f.key} className="grid gap-3 rounded-[18px] bg-panel p-4 sm:grid-cols-[minmax(0,1fr)_150px] sm:items-center sm:gap-6 sm:px-5">
               <div className="min-w-0">
-                <label htmlFor={`lim-${f.key}`} className="font-bold text-ivory">
-                  {f.label}
-                </label>
+                <div className="font-bold text-ivory">{f.label}</div>
                 <p className="text-xs text-muted-foreground">{f.hint}</p>
                 {u && (
                   <>
@@ -130,18 +109,13 @@ export default function RiskPage() {
                   </>
                 )}
               </div>
-              <Input
-                id={`lim-${f.key}`}
-                type="number"
-                step="any"
-                value={form[f.key]}
-                onChange={(e) => setForm({ ...form, [f.key]: Number(e.target.value) })}
-                className="h-11 bg-black/30 text-center font-mono text-base"
-              />
+              <div className="flex h-11 items-center justify-center rounded-xl bg-black/30 font-mono text-base text-ivory">
+                {f.key === "daily_loss_limit" ? money(form[f.key]) : f.key.endsWith("percent") ? `${form[f.key]}%` : form[f.key]}
+              </div>
             </section>
           );
         })}
-      </form>
+      </div>
     </Workspace>
   );
 }

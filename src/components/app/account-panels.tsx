@@ -2,17 +2,15 @@
 
 // Profile, password, devices and delete-account panels, used on the Settings page.
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { KeyRound, LogOut, MailCheck, MonitorSmartphone, Trash2, UserRound } from "lucide-react";
 
 import { useDashboard } from "@/components/app/dashboard-context";
 import { useFeedback } from "@/components/app/feedback";
-import { NotificationsPanel } from "@/components/app/notifications-panel";
-import { Field, PageSkeleton, Panel } from "@/components/app/widgets";
-import { AsideTitle, FieldBox, Strip, Workspace } from "@/components/app/workspace";
+import { Field, Panel } from "@/components/app/widgets";
+import { AsideTitle, FieldBox } from "@/components/app/workspace";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { ThemeSwitcher } from "@/components/theme";
 import { Input } from "@/components/ui/input";
 import { api, timeAgo } from "@/lib/client";
 

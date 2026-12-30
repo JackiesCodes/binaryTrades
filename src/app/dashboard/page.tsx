@@ -6,7 +6,6 @@ import { AlertTriangle, ArrowLeft, Check, Plus, ShieldCheck, Wallet } from "luci
 
 import { useDashboard } from "@/components/app/dashboard-context";
 import { CHART_RANGES, EquityChart, inRange, type ChartRange } from "@/components/app/equity-chart";
-import { NotifyPrompt } from "@/components/app/notifications-panel";
 import { TradeDialog } from "@/components/app/trade-chart";
 import { EmptyState, PageSkeleton, Panel } from "@/components/app/widgets";
 import { AsideTitle, KV, PositionCard, RangePills, Strip, Switcher, Workspace } from "@/components/app/workspace";
@@ -192,7 +191,6 @@ export default function OverviewPage() {
       }
     >
       <GettingStarted />
-      <NotifyPrompt />
 
       {focused ? (
         <button type="button" onClick={() => setView(view)} className="inline-flex min-h-10 items-center gap-1.5 self-start text-sm text-muted-foreground hover:text-profit">

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, ArrowUpDown, Bell, List, Maximize2, Minimize2, Minus, Moon, RefreshCw, SearchX, SlidersHorizontal, Star, Sun, Trash2, X, Zap } from "lucide-react";
+import { AlertTriangle, ArrowUpDown, Bell, List, Maximize2, Minimize2, Minus, RefreshCw, SearchX, SlidersHorizontal, Star, Trash2, X, Zap } from "lucide-react";
 
 import { useDashboard } from "@/components/app/dashboard-context";
 import { useFeedback } from "@/components/app/feedback";
@@ -26,7 +26,6 @@ import { MarketDataError, disposeFeeds, load24hReference, loadCatalog, loadHisto
 import { DEFAULT_SYMBOL, STARTER_SYMBOLS, parseSymbolId, type MarketSymbol } from "@/lib/markets/symbols";
 import { PALETTES, paletteVars, type MarketsTheme } from "@/lib/markets/theme";
 import { useTheme } from "@/components/theme";
-import { toggleTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
 const PREFS_KEY = "bt.markets.prefs.v1";
@@ -145,7 +144,7 @@ export function MarketsView() {
   if (price != null || meta?.pipSize) lastDecimals.current = priceDecimals(price ?? 1, meta?.pipSize);
   const decimals = lastDecimals.current;
   // Markets follows the site's light / dark mode.
-  const { theme: siteTheme, setChoice: setSiteTheme } = useTheme();
+  const { theme: siteTheme } = useTheme();
   const palette = PALETTES[siteTheme];
 
   const symbolId = prefs?.symbol ?? "";
@@ -395,7 +394,7 @@ export function MarketsView() {
     };
   }, [expanded]);
 
-  // Keyboard: 1–7 timeframes, / search, T theme (not while typing).
+  // Keyboard: 1–7 timeframes, / search (not while typing). The theme is chosen in Settings.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
@@ -416,8 +415,6 @@ export function MarketsView() {
       } else if (e.key === "a" || e.key === "A") {
         setPanel(null);
         setAlertsOpen((v) => !v);
-      } else if (e.key === "t" || e.key === "T") {
-        toggleTheme();
       } else if (e.key === "f" || e.key === "F") {
         setExpanded((v) => !v);
       }
@@ -503,15 +500,6 @@ export function MarketsView() {
             )}
           >
             <List className="h-4 w-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setSiteTheme(siteTheme === "dark" ? "light" : "dark")}
-            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--mk-border)] text-[var(--mk-muted)] hover:text-[var(--mk-text)]"
-            aria-label={siteTheme === "dark" ? "Switch chart to light theme (T)" : "Switch chart to dark theme (T)"}
-            title={siteTheme === "dark" ? "Light theme (T)" : "Dark theme (T)"}
-          >
-            {siteTheme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
           </button>
           <button
             type="button"
@@ -1010,7 +998,7 @@ export function MarketsView() {
         <SyncNote status={sync} />
         {meta && !meta.hasVolume && <span>No volume published for this market</span>}
         <span className="hidden lg:inline">
-          Keys: 1–7 timeframe · / search · I indicators · A alerts · W watchlist · T theme · Esc cancel drawing · Del delete drawing
+          Keys: 1–7 timeframe · / search · I indicators · A alerts · W watchlist · Esc cancel drawing · Del delete drawing
         </span>
         <a
           className="ml-auto inline-flex items-center underline-offset-2 max-lg:-my-3 max-lg:min-h-10 hover:text-[var(--mk-text)] hover:underline"

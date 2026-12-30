@@ -33,7 +33,6 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { reportClientError } from "@/lib/client-errors";
 import { api, brokerKindName, clearCachedState, money, timeAgo } from "@/lib/client";
 import { totalsByCurrency } from "@/lib/scope";
-import { ThemeSwitcher, ThemeToggle } from "@/components/theme";
 import { timeframeLabel } from "@/lib/trading/symbols";
 import { cn } from "@/lib/utils";
 
@@ -277,7 +276,6 @@ function TopBar() {
         </div>
         <div className="flex-1" />
         <PhoneSearch />
-        <ThemeToggle className={cn(chip, "hidden w-10 justify-center px-0 text-muted-foreground hover:text-ivory md:inline-flex")} />
         <AlertsBell />
         <EquityChip />
         <BookSwitch />
@@ -711,7 +709,6 @@ function TabBar() {
               </div>
             </details>
           )}
-          <ThemeSwitcher />
           {/* One column; two on short screens (a phone held sideways) so Sign out never hides below the edge. */}
           <div className="grid gap-px overflow-hidden rounded-xl bg-white/5 [@media(max-height:500px)]:grid-cols-2">
             {more.map(({ href, label, icon: Icon }) => {
