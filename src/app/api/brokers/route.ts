@@ -32,6 +32,12 @@ const schema = z.discriminatedUnion("kind", [
     // Pasted tokens often pick up line breaks or spaces; a token never contains any.
     token: z.string().max(5000).transform((t) => t.replace(/\s+/g, "")).optional(),
   }),
+  // MetaTrader 5 in the cloud through MetaRPC: only the API key; the MT5 terminal is connected in MetaRPC's portal.
+  z.object({
+    kind: z.literal("metarpc"),
+    label: z.string().trim().max(40).optional(),
+    key: z.string().max(400).transform((k) => k.replace(/\s+/g, "")).pipe(z.string().min(16, "Paste the whole MetaRPC API key")),
+  }),
   z.object({
     kind: z.literal("oanda"),
     label: z.string().trim().max(40).optional(),
@@ -135,6 +141,8 @@ export const POST = withUser(async (user, request) => {
       if (input.kind === "metaapi") {
         const creds = await createMetaApiAccount({ token: input.token || undefined, login: input.login, password: input.password, server: input.server, name: `binaryTrades ${input.login}` });
         added = await connectApiBroker(user.id, "metaapi", creds, { label: input.label, waiting: { login: input.login, server: input.server } });
+      } else if (input.kind === "metarpc") {
+        added = await connectApiBroker(user.id, "metarpc", { key: input.key }, { label: input.label });
       } else if (input.kind === "oanda") {
         added = await connectApiBroker(user.id, "oanda", { token: input.token, env: input.env }, { label: input.label });
       } else if (input.kind === "tradelocker") {

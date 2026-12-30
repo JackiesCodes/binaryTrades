@@ -126,7 +126,7 @@ export function clearCachedState() {
 
 export function brokerKindName(kind: string): string {
   return (
-    { deriv: "Deriv", mt5: "MT5", metaapi: "MT5", ctrader: "cTrader", oanda: "OANDA", tradelocker: "TradeLocker", binance: "Binance", bybit: "Bybit" } as Record<string, string>
+    { deriv: "Deriv", mt5: "MT5", metaapi: "MT5", metarpc: "MT5", ctrader: "cTrader", oanda: "OANDA", tradelocker: "TradeLocker", binance: "Binance", bybit: "Bybit" } as Record<string, string>
   )[kind] ?? kind;
 }
 
@@ -149,6 +149,7 @@ export function brokerSymbolFor(kind: string | undefined, dataSymbol: string): s
 export const SYMBOL_HINTS: Record<string, string> = {
   mt5: "As in your MT5 Market Watch, e.g. EURUSD or EURUSDm on Exness.",
   metaapi: "As in your MT5 Market Watch, e.g. EURUSD or EURUSDm on Exness.",
+  metarpc: "As in your MT5 Market Watch, e.g. EURUSD or EURUSDm on Exness.",
   ctrader: "As in cTrader's symbol list, e.g. EURUSD or XAUUSD.",
   oanda: "OANDA's instrument name with an underscore, e.g. EUR_USD or XAU_USD.",
   tradelocker: "As in TradeLocker, e.g. EURUSD or XAUUSD.",

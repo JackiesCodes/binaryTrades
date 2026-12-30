@@ -6,7 +6,7 @@ import type { Side } from "@/lib/trading/types";
  * Nothing has to run on your own computer: the site places, follows and closes the
  * trades itself. (Deriv has its own code; MetaTrader 5 through the bridge EA is "mt5".)
  */
-export const API_BROKER_KINDS = ["metaapi", "ctrader", "oanda", "tradelocker", "binance", "bybit"] as const;
+export const API_BROKER_KINDS = ["metaapi", "metarpc", "ctrader", "oanda", "tradelocker", "binance", "bybit"] as const;
 export type ApiBrokerKind = (typeof API_BROKER_KINDS)[number];
 
 export function isApiBrokerKind(kind: string): kind is ApiBrokerKind {

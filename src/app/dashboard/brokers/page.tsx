@@ -179,7 +179,8 @@ function BrokerRow({ broker, onReconnect }: { broker: PublicBroker; onReconnect:
 const KIND_LINE: Record<string, string> = {
   deriv: "Deriv API",
   mt5: "MetaTrader 5 · bridge EA",
-  metaapi: "MetaTrader 5 · cloud",
+  metaapi: "MetaTrader 5 · cloud (MetaApi)",
+  metarpc: "MetaTrader 5 · cloud (MetaRPC)",
   ctrader: "cTrader",
   oanda: "OANDA",
   tradelocker: "TradeLocker",
@@ -274,18 +275,61 @@ function ConnectButton({ busy, disabled, onClick, label = "Connect" }: { busy: b
 const LIVE_NOTE = "Start on demo. Real money trades for real once a bot runs on this account.";
 
 function Mt5Connect({ onCreated }: { onCreated: (b: { key: string; label: string }) => void }) {
-  const [method, setMethod] = useState<"cloud" | "ea">("cloud");
+  const [method, setMethod] = useState<"metarpc" | "cloud" | "ea">("metarpc");
   return (
     <div className="space-y-3">
       <Switcher
         value={method}
         onChange={setMethod}
         options={[
-          { value: "cloud", label: "Cloud (no PC)" },
-          { value: "ea", label: "Bridge EA (free)" },
+          { value: "metarpc", label: "MetaRPC" },
+          { value: "cloud", label: "MetaApi" },
+          { value: "ea", label: "Bridge EA" },
         ]}
       />
-      {method === "cloud" ? <MetaApiConnect /> : <ExnessConnect onCreated={onCreated} />}
+      {method === "metarpc" ? <MetaRpcConnect /> : method === "cloud" ? <MetaApiConnect /> : <ExnessConnect onCreated={onCreated} />}
+    </div>
+  );
+}
+
+function MetaRpcConnect() {
+  const { busy, error, connect } = useConnect();
+  const [key, setKey] = useState("");
+  const cleanKey = key.replace(/\s+/g, "");
+  const keyProblem = !cleanKey
+    ? null
+    : cleanKey.startsWith("eyJ")
+      ? "That looks like a MetaApi token. For MetaRPC, copy the key from MetaRPC → API keys (it starts with mrpc_)."
+      : !/^mrpc_[A-Za-z0-9_-]{16,}$/.test(cleanKey)
+        ? `This doesn't look like a whole MetaRPC API key (${cleanKey.length} characters). It starts with mrpc_ — copy all of it.`
+        : null;
+  return (
+    <div className="space-y-3">
+      <p className="text-sm text-muted-foreground">
+        Your MT5 account runs in the cloud at <b className="text-foreground">MetaRPC</b> (mrpc.pro): bots open trades on binaryTrades and the same
+        trade opens in your MT5 at once — on your phone&apos;s MT5 app too. No PC or VPS. Works with any MT5 broker (Exness, Deriv MT5, ...). MetaRPC
+        bills about <b className="text-foreground">$4 per terminal per month</b> from its prepaid balance.
+      </p>
+      <Steps>
+        <li>
+          In MetaRPC open <b className="text-foreground">Terminals</b> and connect your MT5 account (login, trading password, server). Wait until it shows
+          Connected.
+        </li>
+        <li>
+          Open <b className="text-foreground">API keys</b>, create a key with <b className="text-foreground">Full access</b> (read-only keys can&apos;t
+          trade) and copy all of it — it starts with <code>mrpc_</code>.
+        </li>
+        <li>Paste it below. Every MT5 terminal on that key is added; each shows up here with its balance.</li>
+      </Steps>
+      <FieldBox>
+        <Input type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder="MetaRPC API key (mrpc_…)" autoComplete="off" aria-label="MetaRPC API key" />
+      </FieldBox>
+      {keyProblem && <p className="text-xs text-amber-300">{keyProblem}</p>}
+      <p className="text-xs text-muted-foreground">
+        Your MT5 password stays with MetaRPC; binaryTrades keeps only the API key, encrypted. {LIVE_NOTE}
+      </p>
+      {error && <p className="text-sm text-loss">{error}</p>}
+      <ConnectButton busy={busy} disabled={cleanKey.length < 16} onClick={() => connect({ kind: "metarpc", key: cleanKey }, () => setKey(""))} />
     </div>
   );
 }

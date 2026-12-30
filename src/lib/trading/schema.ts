@@ -423,6 +423,16 @@ alter table trades drop constraint if exists trades_size_unit_check;
 alter table trades add constraint trades_size_unit_check check (size_unit in ('lots', 'stake', 'units'));
 `,
   },
+  {
+    file: "0016_metarpc.sql",
+    sql: `-- 0016: MetaTrader 5 in the cloud through MetaRPC (mrpc.pro), next to MetaApi.
+-- Idempotent: safe to run more than once.
+
+alter table brokers drop constraint if exists brokers_kind_check;
+alter table brokers add constraint brokers_kind_check
+  check (kind in ('deriv', 'mt5', 'metaapi', 'metarpc', 'ctrader', 'oanda', 'tradelocker', 'binance', 'bybit'));
+`,
+  },
 ] as const;
 
 /** For each migration, a query returning `done = true` once its changes are in place. */
@@ -450,6 +460,8 @@ export const APPLIED_CHECKS: Record<(typeof MIGRATIONS)[number]["file"], string>
     "select exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'bots' and column_name = 'trading_hours') as done",
   "0015_api_brokers.sql":
     "select exists (select 1 from pg_constraint where conname = 'brokers_kind_check' and pg_get_constraintdef(oid) like '%bybit%') as done",
+  "0016_metarpc.sql":
+    "select exists (select 1 from pg_constraint where conname = 'brokers_kind_check' and pg_get_constraintdef(oid) like '%metarpc%') as done",
   "0012_push_summary.sql":
     "select exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'push_devices' and column_name = 'summary_sent_on') as done",
 };
