@@ -2,7 +2,7 @@
 
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Download, PlugZap, RefreshCw, Trash2, Wallet } from "lucide-react";
+import { Download, FlaskConical, PlugZap, RefreshCw, Trash2, Wallet } from "lucide-react";
 
 import { useDashboard } from "@/components/app/dashboard-context";
 import { useFeedback } from "@/components/app/feedback";
@@ -142,6 +142,7 @@ function BrokerRow({ broker, onReconnect }: { broker: PublicBroker; onReconnect:
           </div>
         </div>
         {broker.error && <div className="mt-2 text-xs text-amber-300">{broker.error}</div>}
+        {CLOUD_KINDS.has(broker.kind) && broker.is_demo && broker.status === "connected" && <TestTrade broker={broker} />}
         <dl className="mt-3 grid grid-cols-3 gap-x-4 text-xs sm:w-fit sm:gap-x-8">
           {[
             ["Balance", money(broker.balance, broker.currency)],
@@ -173,6 +174,70 @@ function BrokerRow({ broker, onReconnect }: { broker: PublicBroker; onReconnect:
         </button>
       </div>
     </article>
+  );
+}
+
+const CLOUD_KINDS = new Set(["metarpc", "metaapi", "ctrader", "oanda", "tradelocker", "binance", "bybit"]);
+
+type TestStep = { step: string; ok: boolean; ms: number; detail: string };
+
+/** One tiny demo trade, opened and closed at once, to prove the connection really trades. */
+function TestTrade({ broker }: { broker: PublicBroker }) {
+  const { refresh } = useDashboard();
+  const [open, setOpen] = useState(false);
+  const [symbol, setSymbol] = useState(broker.kind === "oanda" ? "EUR_USD" : broker.kind === "binance" || broker.kind === "bybit" ? "BTCUSDT" : "EURUSD");
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<{ ok: boolean; steps: TestStep[] } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const run = async () => {
+    setBusy(true);
+    setError(null);
+    setResult(null);
+    try {
+      setResult(await api<{ ok: boolean; steps: TestStep[] }>(`/api/brokers/${broker.id}/test-trade`, "POST", { symbol: symbol.trim() }));
+      await refresh();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!open) {
+    return (
+      <button onClick={() => setOpen(true)} className="mt-3 inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-white/[0.06] px-3 text-xs font-semibold text-ivory hover:bg-white/[0.1]">
+        <FlaskConical className="h-3.5 w-3.5" /> Test the connection
+      </button>
+    );
+  }
+  return (
+    <div className="mt-3 space-y-2 rounded-xl bg-black/30 p-3">
+      <p className="text-xs text-muted-foreground">
+        Opens one tiny <b className="text-foreground">buy</b> (the smallest size, stop and target 0.1% away), checks it at the broker, then closes it —
+        a few seconds, a few cents of spread. Watch it appear and close in your MT5 app. Demo accounts only.
+      </p>
+      <div className="flex gap-2">
+        <Input value={symbol} onChange={(e) => setSymbol(e.target.value)} placeholder="Symbol, e.g. EURUSDm" aria-label="Symbol to test with" className="h-10" autoComplete="off" />
+        <Button onClick={run} disabled={busy || symbol.trim().length < 2} className="h-10 shrink-0">
+          {busy ? "Testing…" : "Run test"}
+        </Button>
+      </div>
+      <p className="text-[11px] text-muted-foreground">Use the exact name from your MT5 Market Watch (on Exness often with an “m”, e.g. EURUSDm).</p>
+      {error && <p className="text-xs text-loss">{error}</p>}
+      {result && (
+        <ol className="space-y-1 text-xs">
+          {result.steps.map((s) => (
+            <li key={s.step} className="flex gap-2">
+              <span className={s.ok ? "text-profit" : "text-loss"}>{s.ok ? "✓" : "✗"}</span>
+              <span className="min-w-0">
+                <b className="text-ivory">{s.step}</b> <span className="text-muted-foreground">({(s.ms / 1000).toFixed(1)}s)</span>
+                <span className="block break-words text-muted-foreground">{s.detail}</span>
+              </span>
+            </li>
+          ))}
+          <li className={`pt-1 font-semibold ${result.ok ? "text-profit" : "text-loss"}`}>{result.ok ? "Connection works: binaryTrades can trade on this account." : "The test stopped at the step marked ✗."}</li>
+        </ol>
+      )}
+    </div>
   );
 }
 

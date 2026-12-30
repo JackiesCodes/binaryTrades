@@ -322,6 +322,55 @@ function onBar(i) {
 `,
   },
   {
+    id: "connection_test",
+    name: "Connection test (tiny trades, open → close)",
+    description:
+      "Not a strategy — checks that a broker connection really trades (made for testing MetaRPC / MT5 cloud accounts). On every closed candle with no trade open it opens one, alternating buy and sell, with a stop and target 0.1% away, then closes it itself after 2 candles. Run it on M1 on a DEMO account with Risk at Fixed $1–5: you should see each trade appear in your MT5 app and close again. Pause it when you've seen enough.",
+    code: `// Connection test — NOT a strategy. It proves the whole chain works: binaryTrades → broker → MT5.
+// Use it on a DEMO account, bot timeframe M1, Risk "Fixed $" 1–5 (the broker's minimum size is used if smaller).
+//
+// What it does, over and over:
+//   1. No trade open → opens one on the next candle: buy, then sell next time, then buy... (both sides get tested)
+//      with a stop and a target stop_pct % from the entry (attached at the broker).
+//   2. After hold_candles closed candles it closes the trade itself ("close"), unless the stop or target got it first.
+// So within a few minutes you should see: a trade opening in your MT5 app (and on binaryTrades), its stop and
+// target on it, and then the trade closing — with the result back in binaryTrades' trade history.
+// Every candle it logs what it did; open the bot's log to follow along. Pause the bot when you're done.
+
+const stopInput = input("stop_pct", 0.1);     // stop and target distance, % of the price
+const holdInput = input("hold_candles", 2);   // close the test trade after this many candles
+
+const stopPct = isFinite(stopInput) && stopInput > 0 ? stopInput : 0.1;
+const hold = isFinite(holdInput) && holdInput >= 1 ? Math.round(holdInput) : 2;
+
+function onBar(i) {
+  if (i < 1) return;
+  const latest = live && i === bars.length - 1;
+  const side = position.side === "long" ? "buy" : position.side === "short" ? "sell" : null;
+
+  if (side) {
+    if (position.barsHeld >= hold) {
+      if (latest) console.log("closing the test " + side + " after " + position.barsHeld + " candle(s)");
+      return "close";
+    }
+    if (latest) console.log("test " + side + " open (" + position.barsHeld + "/" + hold + " candles), entry " + position.entryPrice);
+    return side;
+  }
+  if (!canOpen(i)) {
+    if (latest) console.log("outside the bot's trading hours — no test trade");
+    return "close";
+  }
+  const action = i % 2 === 0 ? "buy" : "sell";
+  const entry = close[i];
+  const dir = action === "buy" ? 1 : -1;
+  const stop = entry * (1 - (dir * stopPct) / 100);
+  const target = entry * (1 + (dir * stopPct) / 100);
+  if (latest) console.log("opening a test " + action + " near " + entry + " · stop " + stop.toFixed(5) + " · target " + target.toFixed(5));
+  return { action, stop, target, restart: true };
+}
+`,
+  },
+  {
     id: "blank",
     name: "Blank script",
     description: "Start from scratch.",
