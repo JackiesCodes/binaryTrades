@@ -63,14 +63,21 @@ export async function getDashboardState(user: User): Promise<DashboardState> {
   const settings = await getSettings(user.id);
   const since = new Date(Date.now() - 30 * 86400_000).toISOString();
 
-  const [brokers, bots, open, closed, signals, logs, equity] = await Promise.all([
+  // Newest points first, capped: the database returns at most 1,000 rows per query, and asking for
+  // 30 days oldest-first used to cut the newest points off (the chart stopped weeks ago).
+  const points = (book: Book) =>
+    store.equity
+      .all({ eq: { book }, since: { field: "created_at", value: since }, order: { field: "created_at", ascending: false }, limit: EQUITY_ROWS })
+      .then((rows) => rows.reverse());
+  const [brokers, bots, open, closed, signals, logs, realPoints, demoPoints] = await Promise.all([
     store.brokers.all({ order: { field: "created_at" } }),
     store.bots.all({ order: { field: "created_at" } }),
     activeTrades(user.id),
     store.trades.all({ in: { field: "status", values: ["closed", "rejected"] }, order: { field: "closed_at", ascending: false }, limit: 200 }),
     store.signals.all({ order: { field: "received_at", ascending: false }, limit: 50 }),
     store.logs.all({ order: { field: "created_at", ascending: false }, limit: 150 }),
-    store.equity.all({ since: { field: "created_at", value: since }, order: { field: "created_at" } }),
+    points("real"),
+    points("demo"),
   ]);
 
   const closedOnly = closed.filter((t) => t.status === "closed");
@@ -88,8 +95,8 @@ export async function getDashboardState(user: User): Promise<DashboardState> {
     signals,
     logs,
     equity: {
-      real: thinPoints(equity.filter((e) => e.book === "real"), EQUITY_POINTS),
-      demo: thinPoints(equity.filter((e) => e.book === "demo"), EQUITY_POINTS),
+      real: thinPoints(realPoints, EQUITY_POINTS),
+      demo: thinPoints(demoPoints, EQUITY_POINTS),
     },
     kpis: { real, demo },
     meta: {
@@ -108,6 +115,8 @@ export async function getDashboardState(user: User): Promise<DashboardState> {
 
 /** Points the Overview equity chart needs; more only makes the dashboard poll heavier. */
 export const EQUITY_POINTS = 400;
+/** Rows read per book: the database's per-query cap (about 3½ days at one point every 5 minutes). */
+const EQUITY_ROWS = 1000;
 
 /**
  * At most `max` points, evenly spread over the series, always keeping the first and the newest

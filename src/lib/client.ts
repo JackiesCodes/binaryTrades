@@ -91,6 +91,7 @@ export async function api<T = unknown>(path: string, method = "GET", body?: unkn
   }
   if (res.status === 401 && (data as { error?: string }).error === "UNAUTHENTICATED") {
     // Clear a cookie that is signed but no longer valid (password changed elsewhere), then sign in again.
+    clearCachedState();
     await fetch("/api/auth/logout", { method: "POST" }).catch(() => undefined);
     window.location.href = `/login?next=${encodeURIComponent(window.location.pathname)}`;
   }
@@ -111,6 +112,18 @@ export async function api<T = unknown>(path: string, method = "GET", body?: unkn
  * always comes from the account itself, never from its name.
  */
 /** Short name of a broker platform, for labels. */
+/** Where the dashboard keeps its last data on this device, so the next visit opens instantly. */
+export const CACHE_KEY = "bt:state:v1";
+
+/** Forget this device's copy of the dashboard (signing out, signing in as someone else). */
+export function clearCachedState() {
+  try {
+    localStorage.removeItem(CACHE_KEY);
+  } catch {
+    // nothing to clear
+  }
+}
+
 export function brokerKindName(kind: string): string {
   return (
     { deriv: "Deriv", mt5: "MT5", metaapi: "MT5", ctrader: "cTrader", oanda: "OANDA", tradelocker: "TradeLocker", binance: "Binance", bybit: "Bybit" } as Record<string, string>

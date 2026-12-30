@@ -31,7 +31,7 @@ import { FeedbackProvider, useFeedback } from "@/components/app/feedback";
 import { useKillSwitch } from "@/components/app/kill-switch";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { reportClientError } from "@/lib/client-errors";
-import { api, money, timeAgo } from "@/lib/client";
+import { api, clearCachedState, money, timeAgo } from "@/lib/client";
 import { timeframeLabel } from "@/lib/trading/symbols";
 import { cn } from "@/lib/utils";
 
@@ -124,6 +124,7 @@ function PageTitle() {
 }
 
 async function logout() {
+  clearCachedState();
   await api("/api/auth/logout", "POST").catch(() => undefined);
   window.location.href = "/";
 }

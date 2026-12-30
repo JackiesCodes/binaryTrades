@@ -66,3 +66,23 @@ describe("database schema", () => {
     await db.close();
   });
 });
+
+describe("database check on server start", () => {
+  it("reads every migration's state in one query, matching the checks one by one", async () => {
+    const db = new PGlite();
+    const checks = MIGRATIONS.map((m, i) => `(select done from (${APPLIED_CHECKS[m.file]}) c${i}) as m${i}`).join(", ");
+    const compare = async () => {
+      const all = (await db.query<Record<string, boolean>>(`select ${checks}`)).rows[0]!;
+      for (const [i, m] of MIGRATIONS.entries()) {
+        expect(all[`m${i}`]).toBe((await db.query<{ done: boolean }>(APPLIED_CHECKS[m.file])).rows[0]!.done);
+      }
+      return all;
+    };
+    await compare();
+    for (const m of MIGRATIONS.slice(0, 6)) await db.exec(m.sql);
+    await compare();
+    for (const m of MIGRATIONS) await db.exec(m.sql);
+    expect(Object.values(await compare()).every((v) => v === true)).toBe(true);
+    await db.close();
+  });
+});

@@ -221,13 +221,16 @@ function ensureSchema(): Promise<void> {
   const url = process.env.POSTGRES_URL_NON_POOLING ?? process.env.DATABASE_URL;
   if (!url) return Promise.resolve();
   globalForSchema.__amoganaSchema ??= (async () => {
-    const sql = postgres(url, { ssl: "require", max: 1, prepare: false, onnotice: () => {} });
+    const started = Date.now();
+    const sql = postgres(url, { ssl: "require", max: 1, prepare: false, onnotice: () => {}, connect_timeout: 10 });
+    let keepOpen = false;
     try {
-      // Apply, in order, every migration whose changes are not in place yet (all are idempotent).
+      // One round trip checks every migration (each check is cheap); run only the ones not in place yet.
+      const checks = MIGRATIONS.map((m, i) => `(select done from (${APPLIED_CHECKS[m.file]}) c${i}) as m${i}`).join(", ");
+      const [done] = await sql.unsafe(`select ${checks}`);
       let applied = 0;
-      for (const migration of MIGRATIONS) {
-        const [row] = await sql.unsafe(APPLIED_CHECKS[migration.file]);
-        if (row?.done) continue;
+      for (const [i, migration] of MIGRATIONS.entries()) {
+        if (done?.[`m${i}`]) continue;
         await sql.unsafe(migration.sql);
         applied++;
         console.info(`[binaryTrades] applied ${migration.file}`);
@@ -237,19 +240,23 @@ function ensureSchema(): Promise<void> {
         await sql`notify pgrst, 'reload schema'`;
         await new Promise((resolve) => setTimeout(resolve, 1500));
       }
-      // Keep the every-minute engine job registered (production only); never block the app on it.
-      try {
-        const result = await ensureEngineSchedule(sql);
-        if (result === "registered") console.info("[binaryTrades] engine schedule registered (every minute)");
-      } catch (error) {
-        console.error("[binaryTrades] could not register the engine schedule", error);
-      }
+      const ms = Date.now() - started;
+      if (ms > 1500) console.warn(`[binaryTrades] database check on server start took ${ms}ms`);
+      // Keep the every-minute engine job registered (production only) without making this request wait.
+      keepOpen = true;
+      void ensureEngineSchedule(sql)
+        .then((result) => result === "registered" && console.info("[binaryTrades] engine schedule registered (every minute)"))
+        .catch((error) => console.error("[binaryTrades] could not register the engine schedule", error))
+        .finally(() => sql.end({ timeout: 5 }));
     } finally {
-      await sql.end({ timeout: 5 });
+      if (!keepOpen) await sql.end({ timeout: 5 });
     }
   })().catch((error) => {
-    globalForSchema.__amoganaSchema = undefined; // retry on the next request
-    console.error("[binaryTrades] could not create database tables", error);
+    console.error("[binaryTrades] could not check the database tables", error);
+    // Try again a minute later, not on every request: the app keeps working through the REST API meanwhile.
+    setTimeout(() => {
+      globalForSchema.__amoganaSchema = undefined;
+    }, 60_000).unref?.();
   });
   return globalForSchema.__amoganaSchema;
 }

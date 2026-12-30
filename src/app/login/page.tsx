@@ -8,7 +8,7 @@ import { Field } from "@/components/app/widgets";
 import { AuthShell } from "@/components/site/chrome";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { api } from "@/lib/client";
+import { api, clearCachedState } from "@/lib/client";
 
 export default function LoginPage() {
   return (
@@ -34,6 +34,7 @@ function LoginForm() {
     try {
       const res = await api<{ needs_email: boolean }>("/api/auth/login", "POST", { email: passwordOnly ? "" : email, password });
       const next = params.get("next");
+      clearCachedState(); // a different person may have used this device before
       window.location.href = res.needs_email
         ? "/dashboard/account"
         : next?.startsWith("/") && !next.startsWith("//")

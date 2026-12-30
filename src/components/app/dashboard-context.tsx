@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 
-import { api } from "@/lib/client";
+import { api, CACHE_KEY } from "@/lib/client";
 import type { DashboardState } from "@/lib/trading/state";
 import type { Book } from "@/lib/trading/types";
 
@@ -29,6 +29,26 @@ const DashboardContext = createContext<DashboardContextValue | null>(null);
 const STATE_POLL_MS = 15_000;
 const TICK_MS = 60_000;
 
+/** The last dashboard data, kept on this device so the next visit opens instantly (cleared on sign-out). */
+function saveCachedState(state: DashboardState) {
+  try {
+    localStorage.setItem(CACHE_KEY, JSON.stringify(state));
+  } catch {
+    // storage full or blocked: the dashboard just loads normally
+  }
+}
+
+function loadCachedState(): DashboardState | null {
+  try {
+    const raw = localStorage.getItem(CACHE_KEY);
+    if (!raw) return null;
+    const state = JSON.parse(raw) as DashboardState;
+    return isDashboardState(state) ? state : null;
+  } catch {
+    return null;
+  }
+}
+
 export function DashboardProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<DashboardState | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -44,7 +64,12 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
   const refresh = useCallback(async () => {
     try {
       // Send the fingerprint of what's on screen: an unchanged state comes back as an empty 304.
-      const res = await fetch("/api/state", { cache: "no-store", headers: etag.current ? { "if-none-match": etag.current } : undefined });
+      // Never wait forever on a weak connection: give up after 20s and try again on the next poll.
+      const res = await fetch("/api/state", {
+        cache: "no-store",
+        headers: etag.current ? { "if-none-match": etag.current } : undefined,
+        signal: AbortSignal.timeout(20_000),
+      });
       if (res.status === 304) {
         setError(null);
         setFailures(0);
@@ -64,6 +89,7 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
       // Only a complete answer replaces what's on screen; anything else keeps the last good state.
       if (!isDashboardState(next)) throw new Error("Incomplete dashboard data");
       etag.current = res.headers.get("etag");
+      saveCachedState(next);
       setState(next);
       setError(null);
       setFailures(0);
@@ -74,7 +100,8 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
         setViewState(hasReal || !next.brokers.length ? "real" : "demo");
       }
     } catch (e) {
-      setError((e as Error).message);
+      const err = e as Error;
+      setError(err.name === "TimeoutError" || err.name === "AbortError" ? "The connection is slow — still trying…" : err.message);
       setFailures((n) => n + 1);
     }
   }, []);
@@ -82,6 +109,12 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
   const setView = useCallback((book: Book) => {
     viewChosen.current = true;
     setViewState(book);
+  }, []);
+
+  // Opening the site shows the last data from this device straight away, then updates it.
+  useEffect(() => {
+    const cached = loadCachedState();
+    if (cached) setState((current) => current ?? cached);
   }, []);
 
   useEffect(() => {

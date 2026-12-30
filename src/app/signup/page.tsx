@@ -7,7 +7,7 @@ import { Field } from "@/components/app/widgets";
 import { AuthShell } from "@/components/site/chrome";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { api } from "@/lib/client";
+import { api, clearCachedState } from "@/lib/client";
 
 export default function SignupPage() {
   const [name, setName] = useState("");
@@ -29,6 +29,7 @@ export default function SignupPage() {
         display_name: name.trim() || undefined,
         accept_terms: accept,
       });
+      clearCachedState(); // a different person may have used this device before
       window.location.href = res.verify_sent ? "/dashboard?welcome=verify" : "/dashboard?welcome=1";
     } catch (err) {
       setError((err as Error).message);
