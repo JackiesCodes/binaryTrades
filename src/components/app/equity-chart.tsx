@@ -78,7 +78,7 @@ export function EquityChart({ points, height: tall = 280, currency = "USD" }: { 
 
   const { L, R, B, sx, sy, ticks, fmtDate, labels, step } = geo;
   const up = points[points.length - 1]!.y >= points[0]!.y;
-  const stroke = up ? "#85BB65" : "#D9634F";
+  const stroke = up ? "rgb(var(--c-profit))" : "rgb(var(--c-loss))";
   const line = points.map((p, i) => `${i ? "L" : "M"}${sx(p.x).toFixed(1)} ${sy(p.y).toFixed(1)}`).join(" ");
   const last = points[points.length - 1]!;
   const h = hover !== null ? points[hover] : null;
@@ -113,36 +113,36 @@ export function EquityChart({ points, height: tall = 280, currency = "USD" }: { 
       >
         <defs>
           <linearGradient id="eq-fill" x1="0" x2="0" y1="0" y2="1">
-            <stop offset="0" stopColor={stroke} stopOpacity="0.26" />
-            <stop offset="1" stopColor={stroke} stopOpacity="0" />
+            <stop style={{ stopColor: stroke }} offset="0" stopOpacity="0.26" />
+            <stop style={{ stopColor: stroke }} offset="1" stopOpacity="0" />
           </linearGradient>
         </defs>
         {ticks.map((v) => (
           <g key={v}>
-            <line x1={L} x2={width - R} y1={sy(v)} y2={sy(v)} stroke="rgba(255,255,255,0.06)" strokeDasharray="2 4" />
-            <text x={L - 10} y={sy(v) + 4} textAnchor="end" fontSize="11" fill="#8E9C93">
+            <line style={{ stroke: "rgb(var(--c-hi) / 0.08)" }} x1={L} x2={width - R} y1={sy(v)} y2={sy(v)} strokeDasharray="2 4" />
+            <text style={{ fill: "hsl(var(--muted-foreground))" }} x={L - 10} y={sy(v) + 4} textAnchor="end" fontSize="11">
               {axis(v)}
             </text>
           </g>
         ))}
         {labels.map((x, i) => (
-          <text key={i} x={sx(x)} y={height - 6} textAnchor={i === 0 ? "start" : i === labels.length - 1 ? "end" : "middle"} fontSize="11" fill="#8E9C93">
+          <text style={{ fill: "hsl(var(--muted-foreground))" }} key={i} x={sx(x)} y={height - 6} textAnchor={i === 0 ? "start" : i === labels.length - 1 ? "end" : "middle"} fontSize="11">
             {fmtDate(x)}
           </text>
         ))}
         <path d={`${line} L${sx(last.x)} ${height - B} L${sx(points[0]!.x)} ${height - B} Z`} fill="url(#eq-fill)" />
-        <path d={line} fill="none" stroke={stroke} strokeWidth="2" strokeLinejoin="round" />
-        <circle cx={sx(last.x)} cy={sy(last.y)} r="4" fill={stroke} />
+        <path style={{ stroke }} d={line} fill="none" strokeWidth="2" strokeLinejoin="round" />
+        <circle style={{ fill: stroke }} cx={sx(last.x)} cy={sy(last.y)} r="4" />
         {h && (
           <g>
-            <line x1={sx(h.x)} x2={sx(h.x)} y1={10} y2={height - B} stroke="rgba(237,232,216,0.25)" strokeDasharray="3 3" />
-            <circle cx={sx(h.x)} cy={sy(h.y)} r="4.5" fill="#0B120F" stroke={stroke} strokeWidth="2" />
+            <line style={{ stroke: "rgb(var(--c-ivory) / 0.25)" }} x1={sx(h.x)} x2={sx(h.x)} y1={10} y2={height - B} strokeDasharray="3 3" />
+            <circle style={{ fill: "rgb(var(--c-ink))", stroke }} cx={sx(h.x)} cy={sy(h.y)} r="4.5" strokeWidth="2" />
           </g>
         )}
       </svg>
       {h && (
         <div
-          className="pointer-events-none absolute top-1 rounded-lg bg-[#16211B] px-2.5 py-1.5 text-xs shadow-lg ring-1 ring-white/10"
+          className="pointer-events-none absolute top-1 rounded-lg bg-panel px-2.5 py-1.5 text-xs shadow-lg ring-1 ring-white/10"
           style={{ left: Math.min(Math.max(sx(h.x) - 60, L), width - 140) }}
         >
           <div className="text-muted-foreground">{new Date(h.x).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</div>

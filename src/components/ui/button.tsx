@@ -12,7 +12,7 @@ const buttonVariants = cva(
         default:
           "bg-profit text-ink font-semibold shadow-lift hover:brightness-110 active:brightness-95",
         destructive:
-          "bg-loss text-white font-semibold shadow-lift hover:brightness-110",
+          "bg-loss text-ink font-semibold shadow-lift hover:brightness-110",
         outline:
           "border border-white/10 bg-white/[0.02] text-foreground hover:bg-white/[0.06] hover:border-profit/40",
         secondary:

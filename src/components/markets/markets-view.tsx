@@ -25,6 +25,8 @@ import { indicatorLabel, type IndicatorConfig } from "@/lib/markets/indicators";
 import { MarketDataError, disposeFeeds, load24hReference, loadCatalog, loadHistory, streamBars, watchQuotes, type FeedStatus } from "@/lib/markets/feeds";
 import { DEFAULT_SYMBOL, STARTER_SYMBOLS, parseSymbolId, type MarketSymbol } from "@/lib/markets/symbols";
 import { PALETTES, paletteVars, type MarketsTheme } from "@/lib/markets/theme";
+import { useTheme } from "@/components/theme";
+import { toggleTheme } from "@/lib/theme";
 import { cn } from "@/lib/utils";
 
 const PREFS_KEY = "bt.markets.prefs.v1";
@@ -142,7 +144,9 @@ export function MarketsView() {
   const lastDecimals = useRef(2);
   if (price != null || meta?.pipSize) lastDecimals.current = priceDecimals(price ?? 1, meta?.pipSize);
   const decimals = lastDecimals.current;
-  const palette = PALETTES[prefs?.theme ?? "dark"];
+  // Markets follows the site's light / dark mode.
+  const { theme: siteTheme, setChoice: setSiteTheme } = useTheme();
+  const palette = PALETTES[siteTheme];
 
   const symbolId = prefs?.symbol ?? "";
   const drawings = useMemo(() => doc?.drawings[symbolId] ?? NO_DRAWINGS, [doc, symbolId]);
@@ -413,7 +417,7 @@ export function MarketsView() {
         setPanel(null);
         setAlertsOpen((v) => !v);
       } else if (e.key === "t" || e.key === "T") {
-        setPrefs((p) => (p ? { ...p, theme: p.theme === "dark" ? "light" : "dark" } : p));
+        toggleTheme();
       } else if (e.key === "f" || e.key === "F") {
         setExpanded((v) => !v);
       }
@@ -436,7 +440,7 @@ export function MarketsView() {
           : "h-[calc(100dvh-68px-6rem-env(safe-area-inset-bottom))] min-h-[520px] rounded-[18px] border border-[var(--mk-border)] lg:h-[calc(100dvh-100px)]",
       )}
       style={paletteVars(palette) as React.CSSProperties}
-      data-theme={prefs?.theme ?? "dark"}
+      data-theme={siteTheme}
     >
       {/* Wide screens (xl+): the top bar and the toolbar share one row (display: contents) to give the
           chart more height. Narrower: two rows. It wraps rather than scrolling sideways if it must. */}
@@ -502,12 +506,12 @@ export function MarketsView() {
           </button>
           <button
             type="button"
-            onClick={() => set({ theme: prefs?.theme === "dark" ? "light" : "dark" })}
+            onClick={() => setSiteTheme(siteTheme === "dark" ? "light" : "dark")}
             className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--mk-border)] text-[var(--mk-muted)] hover:text-[var(--mk-text)]"
-            aria-label={prefs?.theme === "dark" ? "Switch chart to light theme (T)" : "Switch chart to dark theme (T)"}
-            title={prefs?.theme === "dark" ? "Light theme (T)" : "Dark theme (T)"}
+            aria-label={siteTheme === "dark" ? "Switch chart to light theme (T)" : "Switch chart to dark theme (T)"}
+            title={siteTheme === "dark" ? "Light theme (T)" : "Dark theme (T)"}
           >
-            {prefs?.theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            {siteTheme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
           </button>
           <button
             type="button"

@@ -35,8 +35,58 @@
 
     --radius: 0.9rem;
 
+    /* Banknote palette as RGB, for Tailwind's ink / panel / profit / loss / gold / ivory / white / black. */
+    --c-ink: 11 18 15;
+    --c-panel: 17 26 22;
+    --c-ivory: 237 232 216;
+    --c-profit: 133 187 101;
+    --c-loss: 217 99 79;
+    --c-gold: 200 162 74;
+    --c-hi: 255 255 255;
+    --c-lo: 0 0 0;
+    --shadow-lift: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 4px 14px rgba(0, 0, 0, 0.35);
+    --shadow-glass: 0 8px 32px rgba(0, 0, 0, 0.45);
+    --page-glow: rgba(133, 187, 101, 0.07);
+    --page-glow-2: rgba(200, 162, 74, 0.05);
+
     --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
     --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", monospace;
+  }
+
+  /* Light mode: paper-cream with darker greens, reds and gold so text keeps 4.5:1 contrast. */
+  html.light {
+    --background: 45 41% 93%; /* #F6F2E6 */
+    --foreground: 150 16% 11%; /* #18211C */
+    --card: 45 100% 98%;
+    --card-foreground: 150 16% 11%;
+    --popover: 45 100% 98%;
+    --popover-foreground: 150 16% 11%;
+    --primary: 105 49% 32%; /* #3D7A2A */
+    --primary-foreground: 45 41% 96%;
+    --secondary: 42 63% 33%; /* #8A6A1F */
+    --secondary-foreground: 45 41% 96%;
+    --muted: 44 30% 89%;
+    --muted-foreground: 143 8% 36%; /* #55625A */
+    --accent: 44 30% 89%;
+    --accent-foreground: 150 16% 11%;
+    --destructive: 9 61% 43%; /* #B23E2B */
+    --destructive-foreground: 45 41% 96%;
+    --border: 40 20% 80%;
+    --input: 40 20% 82%;
+    --ring: 105 49% 32%;
+
+    --c-ink: 246 242 230;
+    --c-panel: 255 252 243;
+    --c-ivory: 24 33 28;
+    --c-profit: 61 122 42;
+    --c-loss: 178 62 43;
+    --c-gold: 138 106 31;
+    --c-hi: 24 33 28;
+    --c-lo: 185 170 135;
+    --shadow-lift: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 2px 8px rgba(60, 50, 20, 0.12);
+    --shadow-glass: 0 8px 28px rgba(60, 50, 20, 0.16);
+    --page-glow: rgba(61, 122, 42, 0.06);
+    --page-glow-2: rgba(138, 106, 31, 0.06);
   }
 }
 
@@ -49,10 +99,14 @@
     color-scheme: dark;
   }
 
+  html.light {
+    color-scheme: light;
+  }
+
   body {
     @apply bg-background text-foreground antialiased;
-    background-image: radial-gradient(circle at 15% -10%, rgba(133, 187, 101, 0.07), transparent 45%),
-      radial-gradient(circle at 85% 0%, rgba(200, 162, 74, 0.05), transparent 40%);
+    background-image: radial-gradient(circle at 15% -10%, var(--page-glow), transparent 45%),
+      radial-gradient(circle at 85% 0%, var(--page-glow-2), transparent 40%);
     background-attachment: fixed;
   }
 }
@@ -68,8 +122,8 @@
 
   .border-seal {
     box-shadow:
-      0 0 0 1px rgba(200, 162, 74, 0.35) inset,
-      0 8px 28px rgba(0, 0, 0, 0.35);
+      0 0 0 1px rgb(var(--c-gold) / 0.35) inset,
+      var(--shadow-glass);
   }
 
   .no-scrollbar {

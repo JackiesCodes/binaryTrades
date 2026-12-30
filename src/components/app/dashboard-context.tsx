@@ -1,10 +1,11 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 
 import { markDashboardShown } from "@/components/perf-reporter";
 import { api, CACHE_KEY } from "@/lib/client";
-import type { DashboardState } from "@/lib/trading/state";
+import { scopeOf, type Scope } from "@/lib/scope";
+import type { DashboardState, PublicBroker } from "@/lib/trading/state";
 import type { Book } from "@/lib/trading/types";
 
 interface DashboardContextValue {
@@ -14,6 +15,11 @@ interface DashboardContextValue {
   /** Which accounts the overview shows: real-money or demo. */
   view: Book;
   setView: (book: Book) => void;
+  /** One account in focus (its id), or null for every account of `view`. */
+  account: string | null;
+  setAccount: (id: string | null) => void;
+  /** The accounts on screen now: the whole book or the one in focus. */
+  scope: Scope<PublicBroker> | null;
   lastTick: string | null;
   /** When the server last answered (a fresh state or "unchanged"), as epoch ms. */
   updatedAt: number | null;
@@ -24,6 +30,8 @@ interface DashboardContextValue {
 }
 
 const DashboardContext = createContext<DashboardContextValue | null>(null);
+
+const SCOPE_KEY = "bt:scope";
 
 // The engine updates once a minute; your own actions refresh straight away. Every 15 s keeps the
 // screen current without a request every few seconds from every open dashboard.
@@ -54,6 +62,7 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<DashboardState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [view, setViewState] = useState<Book>("real");
+  const [account, setAccountState] = useState<string | null>(null);
   const [lastTick, setLastTick] = useState<string | null>(null);
   const viewChosen = useRef(false);
   const [updatedAt, setUpdatedAt] = useState<number | null>(null);
@@ -108,13 +117,48 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const remember = (book: Book, id: string | null) => {
+    try {
+      localStorage.setItem(SCOPE_KEY, JSON.stringify({ book, account: id }));
+    } catch {
+      // not kept: fine
+    }
+  };
   const setView = useCallback((book: Book) => {
     viewChosen.current = true;
     setViewState(book);
+    setAccountState(null);
+    remember(book, null);
   }, []);
+  const setAccount = useCallback(
+    (id: string | null) => {
+      viewChosen.current = true;
+      setAccountState(id);
+      const b = id ? state?.brokers.find((x) => x.id === id) : null;
+      const book: Book = b ? (b.is_demo ? "demo" : "real") : view;
+      setViewState(book);
+      remember(book, id);
+    },
+    [state, view],
+  );
+  // An account that was removed falls back to its whole book.
+  useEffect(() => {
+    if (account && state && !state.brokers.some((b) => b.id === account)) setAccountState(null);
+  }, [account, state]);
+  const scope = useMemo(() => (state ? scopeOf(state.brokers, view, account) : null), [state, view, account]);
 
   // Opening the site shows the last data from this device straight away, then updates it.
   useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(SCOPE_KEY) ?? "null") as { book?: Book; account?: string | null } | null;
+      if (saved?.book === "real" || saved?.book === "demo") {
+        viewChosen.current = true;
+        setViewState(saved.book);
+        setAccountState(typeof saved.account === "string" ? saved.account : null);
+      }
+    } catch {
+      // nothing saved
+    }
     const cached = loadCachedState();
     if (cached) {
       setState((current) => current ?? cached);
@@ -164,7 +208,7 @@ export function DashboardProvider({ children }: { children: React.ReactNode }) {
   }, [refresh]);
 
   return (
-    <DashboardContext.Provider value={{ state, error, refresh, view, setView, lastTick, updatedAt, failures, online }}>
+    <DashboardContext.Provider value={{ state, error, refresh, view, setView, account, setAccount, scope, lastTick, updatedAt, failures, online }}>
       {children}
     </DashboardContext.Provider>
   );

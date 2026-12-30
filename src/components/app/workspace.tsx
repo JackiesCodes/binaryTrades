@@ -176,7 +176,7 @@ export function Switcher<T extends string>({
                 ? o.tone === "gold"
                   ? "bg-gold text-ink"
                   : o.tone === "loss"
-                    ? "bg-loss text-white"
+                    ? "bg-loss text-ink"
                     : accent
                       ? "bg-profit font-semibold text-ink"
                       : "bg-white/[0.08] text-ivory"
@@ -226,7 +226,7 @@ export function Spark({ values, className }: { values: number[]; className?: str
   const up = values[values.length - 1]! >= values[0]!;
   return (
     <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" className={cn("h-7 w-full", className)} aria-hidden>
-      <path d={d} fill="none" stroke={up ? "#85BB65" : "#D9634F"} strokeWidth="2" vectorEffect="non-scaling-stroke" />
+      <path d={d} fill="none" className={up ? "stroke-profit" : "stroke-loss"} strokeWidth="2" vectorEffect="non-scaling-stroke" />
     </svg>
   );
 }

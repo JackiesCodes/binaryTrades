@@ -4,6 +4,7 @@ import { ArrowLeft, KeyRound, Lock, ShieldCheck, Wallet } from "lucide-react";
 import { BrandMark, Wordmark } from "@/components/app/brand";
 import { Button } from "@/components/ui/button";
 import { DashboardPreview } from "@/components/site/dashboard-preview";
+import { ThemeToggle } from "@/components/theme";
 
 const SITE_LINKS = [
   ["/#features", "Features"],
@@ -34,6 +35,7 @@ export function SiteHeader({ minimal = false }: { minimal?: boolean }) {
               ))}
             </nav>
             <div className="flex items-center gap-2 max-[359px]:gap-1.5">
+              <ThemeToggle className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-panel text-muted-foreground hover:text-ivory max-[359px]:hidden" />
               <Button variant="ghost" size="sm" asChild className="h-10 rounded-xl bg-panel px-4 hover:bg-white/[0.06] max-[359px]:px-3">
                 <Link href="/login">Sign in</Link>
               </Button>

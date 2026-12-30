@@ -31,7 +31,9 @@ import { FeedbackProvider, useFeedback } from "@/components/app/feedback";
 import { useKillSwitch } from "@/components/app/kill-switch";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { reportClientError } from "@/lib/client-errors";
-import { api, clearCachedState, money, timeAgo } from "@/lib/client";
+import { api, brokerKindName, clearCachedState, money, timeAgo } from "@/lib/client";
+import { totalsByCurrency } from "@/lib/scope";
+import { ThemeSwitcher, ThemeToggle } from "@/components/theme";
 import { timeframeLabel } from "@/lib/trading/symbols";
 import { cn } from "@/lib/utils";
 
@@ -275,6 +277,7 @@ function TopBar() {
         </div>
         <div className="flex-1" />
         <PhoneSearch />
+        <ThemeToggle className={cn(chip, "hidden w-10 justify-center px-0 text-muted-foreground hover:text-ivory md:inline-flex")} />
         <AlertsBell />
         <EquityChip />
         <BookSwitch />
@@ -294,44 +297,110 @@ function TopBar() {
 }
 
 function EquityChip() {
-  const { state, view } = useDashboard();
-  const { props, tip } = useHoverTip(`${view === "real" ? "Real" : "Demo"} equity · Brokers`, "below");
-  if (!state?.brokers.length) return null;
+  const { state, scope } = useDashboard();
+  const totals = scope ? totalsByCurrency(scope.accounts) : [];
+  const first = totals[0];
+  const label = scope?.account ? `${scope.account.label} equity · Brokers` : `${scope?.book === "real" ? "Real" : "Demo"} equity${totals.length > 1 ? ` (${totals.map((t) => money(t.equity, t.currency)).join(" + ")})` : ""} · Brokers`;
+  const { props, tip } = useHoverTip(label, "below");
+  if (!state?.brokers.length || !first) return null;
   return (
     <Link href="/dashboard/brokers" className={cn(chip, "px-3 font-mono tabular-nums")} {...props}>
       {tip}
       <Wallet className="h-4 w-4 text-muted-foreground" />
-      <span className="hidden sm:inline">{money(state.kpis[view].equity)}</span>
-      <span className="sm:hidden">{money(Math.round(state.kpis[view].equity)).replace(/\.00$/, "")}</span>
+      <span className="hidden sm:inline">{money(first.equity, first.currency)}</span>
+      <span className="sm:hidden">{money(Math.round(first.equity), first.currency).replace(/\.00$/, "")}</span>
+      {totals.length > 1 && <span className="text-[11px] text-muted-foreground">+{totals.length - 1}</span>}
     </Link>
   );
 }
 
-/** Real or demo accounts: one switch that every page follows. */
-function BookSwitch() {
-  const { state, view, setView } = useDashboard();
-  const { props: tipProps, tip } = useHoverTip(`Switch to ${view === "real" ? "demo" : "real"} accounts`, "below");
-  const hasReal = state?.brokers.some((b) => !b.is_demo);
-  const hasDemo = state?.brokers.some((b) => b.is_demo);
-  if (!state || !(hasReal || hasDemo)) return null;
-  const both = hasReal && hasDemo;
+/** Every account, grouped real / demo: pick one, or a whole group. Used by the top bar and the phone menu. */
+export function AccountPicker({ onPicked }: { onPicked?: () => void }) {
+  const { state, view, account, setView, setAccount } = useDashboard();
+  if (!state) return null;
+  const groups = (["real", "demo"] as const).map((book) => ({ book, list: state.brokers.filter((b) => (b.is_demo ? "demo" : "real") === book) })).filter((g) => g.list.length);
+  const row = "flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-white/[0.06]";
   return (
-    <button
-      type="button"
-      onClick={() => both && setView(view === "real" ? "demo" : "real")}
-      disabled={!both}
-      className={cn(chip, "hidden lg:inline-flex", both && "hover:bg-white/[0.06]")}
-      {...(both ? tipProps : {})}
-    >
-      {both && tip}
-      <span
-        className={cn("rounded-md px-1.5 py-0.5 text-[10px] font-semibold tracking-wider", view === "real" ? "bg-gold text-ink" : "bg-white/10 text-ivory")}
-      >
-        {view === "real" ? "REAL" : "DEMO"}
-      </span>
-      {view === "real" ? "Real accounts" : "Demo accounts"}
-      {both && <ChevronDown className="h-4 w-4 text-muted-foreground" />}
-    </button>
+    <div className="grid gap-2" role="listbox" aria-label="Accounts">
+      {groups.map(({ book, list }) => (
+        <div key={book} className="grid gap-0.5">
+          <button
+            type="button"
+            role="option"
+            aria-selected={!account && view === book}
+            onClick={() => (setView(book), onPicked?.())}
+            className={cn(row, !account && view === book && "bg-white/[0.08]")}
+          >
+            <span className={cn("rounded-md px-1.5 py-0.5 text-[10px] font-semibold tracking-wider", book === "real" ? "bg-gold text-ink" : "bg-white/10 text-ivory")}>
+              {book === "real" ? "REAL" : "DEMO"}
+            </span>
+            <span className="flex-1 font-semibold text-ivory">All {book} accounts</span>
+            <span className="text-xs text-muted-foreground">{list.length}</span>
+          </button>
+          {list.map((b) => (
+            <button
+              key={b.id}
+              type="button"
+              role="option"
+              aria-selected={account === b.id}
+              onClick={() => (setAccount(b.id), onPicked?.())}
+              className={cn(row, "pl-6", account === b.id && "bg-white/[0.08]")}
+            >
+              <span className={cn("h-2 w-2 shrink-0 rounded-full", b.status === "connected" ? "bg-profit" : "bg-amber-300")} aria-hidden />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-ivory">{b.label}</span>
+                <span className="block truncate text-[11px] text-muted-foreground">
+                  {brokerKindName(b.kind)}
+                  {b.login ? ` · ${b.login}` : ""}
+                </span>
+              </span>
+              <span className="font-mono text-xs tabular-nums text-muted-foreground">{money(b.equity, b.currency)}</span>
+            </button>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function AccountName() {
+  const { scope } = useDashboard();
+  return <span className="min-w-0 flex-1 truncate pl-1 text-left font-normal text-muted-foreground">{scope?.account ? scope.account.label : scope?.book === "real" ? "Real accounts" : "Demo accounts"}</span>;
+}
+
+/** Which accounts every page shows: all real, all demo, or one account. */
+function BookSwitch() {
+  const { state, scope } = useDashboard();
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const pathname = usePathname();
+  useEffect(() => setOpen(false), [pathname]);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => box.current && !box.current.contains(e.target as Node) && setOpen(false);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", away);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("mousedown", away);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [open]);
+  if (!state?.brokers.length || !scope) return null;
+  const real = scope.book === "real";
+  return (
+    <div ref={box} className="relative hidden lg:block">
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-haspopup="listbox" aria-expanded={open} className={cn(chip, "max-w-[260px] hover:bg-white/[0.06]")}>
+        <span className={cn("rounded-md px-1.5 py-0.5 text-[10px] font-semibold tracking-wider", real ? "bg-gold text-ink" : "bg-white/10 text-ivory")}>{real ? "REAL" : "DEMO"}</span>
+        <span className="truncate">{scope.account ? scope.account.label : real ? "Real accounts" : "Demo accounts"}</span>
+        <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
+      </button>
+      {open && (
+        <div className="absolute right-0 top-12 z-50 max-h-[70vh] w-[340px] overflow-y-auto rounded-2xl border border-white/10 bg-panel p-2 shadow-glass">
+          <AccountPicker onPicked={() => setOpen(false)} />
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -581,12 +650,12 @@ const TABS = ["/dashboard", "/dashboard/bots", "/dashboard/markets", "/dashboard
 function TabBar() {
   const pathname = usePathname();
   const admin = useIsAdmin();
-  const { state, view, setView } = useDashboard();
+  const { state } = useDashboard();
   const [moreOpen, setMoreOpen] = useState(false);
   const tabs = TABS.map((h) => ALL_NAV.find((n) => n.href === h)!);
   const more = [...ALL_NAV.filter((n) => !TABS.includes(n.href)), ACCOUNT_NAV, ...(admin ? [ADMIN_NAV] : [])];
   const moreActive = more.some((n) => isActive(pathname, n.href));
-  const both = state?.brokers.some((b) => b.is_demo) && state?.brokers.some((b) => !b.is_demo);
+  const several = (state?.brokers.length ?? 0) > 1;
 
   useEffect(() => setMoreOpen(false), [pathname]);
 
@@ -632,20 +701,17 @@ function TabBar() {
           <DialogHeader>
             <DialogTitle>More</DialogTitle>
           </DialogHeader>
-          {both && (
-            <div className="grid grid-cols-2 gap-1 rounded-xl bg-black/30 p-1 text-sm font-semibold">
-              {(["demo", "real"] as const).map((b) => (
-                <button
-                  key={b}
-                  aria-pressed={view === b}
-                  onClick={() => setView(b)}
-                  className={cn("min-h-11 rounded-lg py-2", view === b ? (b === "real" ? "bg-gold text-ink" : "bg-profit text-ink") : "text-muted-foreground")}
-                >
-                  {b === "real" ? "Real accounts" : "Demo accounts"}
-                </button>
-              ))}
-            </div>
+          {several && (
+            <details className="rounded-xl bg-black/30 p-1 [&[open]>summary_svg]:rotate-180">
+              <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between px-3 text-sm font-semibold text-ivory">
+                Showing: <AccountName /> <ChevronDown className="h-4 w-4 text-muted-foreground transition-transform" />
+              </summary>
+              <div className="max-h-[45vh] overflow-y-auto pt-1">
+                <AccountPicker onPicked={() => setMoreOpen(false)} />
+              </div>
+            </details>
           )}
+          <ThemeSwitcher />
           {/* One column; two on short screens (a phone held sideways) so Sign out never hides below the edge. */}
           <div className="grid gap-px overflow-hidden rounded-xl bg-white/5 [@media(max-height:500px)]:grid-cols-2">
             {more.map(({ href, label, icon: Icon }) => {
@@ -655,7 +721,7 @@ function TabBar() {
                   key={href}
                   href={href}
                   aria-current={active ? "page" : undefined}
-                  className={cn("flex items-center gap-3 bg-[#151E1A] px-4 py-3.5 text-sm", active ? "text-profit" : "text-foreground")}
+                  className={cn("flex items-center gap-3 bg-panel px-4 py-3.5 text-sm", active ? "text-profit" : "text-foreground")}
                 >
                   <Icon className={cn("h-4 w-4 shrink-0", active ? "text-profit" : "text-muted-foreground")} />
                   {label}
@@ -665,7 +731,7 @@ function TabBar() {
             <button
               onClick={logout}
               className={cn(
-                "flex w-full items-center gap-3 bg-[#151E1A] px-4 py-3.5 text-left text-sm text-loss",
+                "flex w-full items-center gap-3 bg-panel px-4 py-3.5 text-left text-sm text-loss",
                 // In two columns, fill the last row instead of leaving an empty cell beside it.
                 more.length % 2 === 0 && "[@media(max-height:500px)]:col-span-2",
               )}

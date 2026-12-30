@@ -119,6 +119,7 @@ export const CACHE_KEY = "bt:state:v1";
 export function clearCachedState() {
   try {
     localStorage.removeItem(CACHE_KEY);
+    localStorage.removeItem("bt:scope");
   } catch {
     // nothing to clear
   }

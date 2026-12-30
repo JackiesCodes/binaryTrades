@@ -10,6 +10,7 @@ import { Field, PageSkeleton, Panel } from "@/components/app/widgets";
 import { AsideTitle, FieldBox, Strip, Workspace } from "@/components/app/workspace";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ThemeSwitcher } from "@/components/theme";
 import { Input } from "@/components/ui/input";
 import { api, timeAgo } from "@/lib/client";
 
@@ -73,6 +74,10 @@ export default function ProfilePage() {
       }
     >
       <DetailsPanel profile={profile} onSaved={setProfile} />
+      <Panel title="Appearance">
+        <p className="mb-3 text-sm text-muted-foreground">Light or dark, on this device. System follows your phone or computer.</p>
+        <ThemeSwitcher className="max-w-md" />
+      </Panel>
       <NotificationsPanel />
       <PasswordPanel profile={profile} onSaved={setProfile} />
     </Workspace>

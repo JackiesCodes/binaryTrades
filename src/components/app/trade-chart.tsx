@@ -3,7 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { useTheme } from "@/components/theme";
 import { api, money, price } from "@/lib/client";
+import { themeColors } from "@/lib/theme";
 import { timeframeLabel } from "@/lib/trading/symbols";
 import type { Trade } from "@/lib/trading/types";
 import { cn } from "@/lib/utils";
@@ -16,7 +18,7 @@ interface Candle {
   close: number;
 }
 
-const COLORS = { profit: "#85BB65", loss: "#D9634F", gold: "#C8A24A", text: "#B9B4A6", grid: "rgba(255,255,255,0.05)" };
+
 
 const toSec = (iso: string) => Math.floor(Date.parse(iso) / 1000);
 
@@ -45,6 +47,7 @@ export function TradeChart({
   const [info, setInfo] = useState<{ tf: number; count: number } | null>(null);
   const tradeKey = trades.map((t) => `${t.id}:${t.status}:${t.exit_price}`).join(",");
 
+  const { theme } = useTheme();
   useEffect(() => {
     let disposed = false;
     let cleanup = () => {};
@@ -59,6 +62,7 @@ export function TradeChart({
         setInfo({ tf: data.timeframe, count: data.candles.length });
         if (!data.candles.length) return;
 
+        const COLORS = themeColors();
         const short = height < 200;
         const chart = createChart(box.current, {
           height,
@@ -67,8 +71,8 @@ export function TradeChart({
           grid: { vertLines: { color: COLORS.grid }, horzLines: { color: COLORS.grid } },
           // Short charts get slimmer margins; with the default ones plus marker text, a chart this
           // small runs out of room and draws its price axis upside down.
-          rightPriceScale: { borderColor: "rgba(255,255,255,0.1)", ...(short ? { scaleMargins: { top: 0.12, bottom: 0.12 } } : {}) },
-          timeScale: { borderColor: "rgba(255,255,255,0.1)", timeVisible: true, secondsVisible: false },
+          rightPriceScale: { borderColor: COLORS.grid, ...(short ? { scaleMargins: { top: 0.12, bottom: 0.12 } } : {}) },
+          timeScale: { borderColor: COLORS.grid, timeVisible: true, secondsVisible: false },
           crosshair: { mode: CrosshairMode.Normal },
         });
         const series = chart.addCandlestickSeries({
@@ -144,7 +148,7 @@ export function TradeChart({
       cleanup();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [symbol, from, to, timeframe, height, tradeKey]);
+  }, [symbol, from, to, timeframe, height, tradeKey, theme]);
 
   return (
     <div>

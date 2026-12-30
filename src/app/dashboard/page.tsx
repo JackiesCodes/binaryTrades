@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
-import { AlertTriangle, Check, Plus, ShieldCheck, Wallet } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { AlertTriangle, ArrowLeft, Check, Plus, ShieldCheck, Wallet } from "lucide-react";
 
 import { useDashboard } from "@/components/app/dashboard-context";
 import { CHART_RANGES, EquityChart, inRange, type ChartRange } from "@/components/app/equity-chart";
@@ -10,40 +10,47 @@ import { NotifyPrompt } from "@/components/app/notifications-panel";
 import { TradeDialog } from "@/components/app/trade-chart";
 import { EmptyState, PageSkeleton, Panel } from "@/components/app/widgets";
 import { AsideTitle, KV, PositionCard, RangePills, Strip, Switcher, Workspace } from "@/components/app/workspace";
-import { money, pct, pnlClass } from "@/lib/client";
+import { api, brokerKindName, money, pct, pnlClass } from "@/lib/client";
+import { inScope, totalsByCurrency, tradeStats } from "@/lib/scope";
+import type { PublicBroker } from "@/lib/trading/state";
 import type { Trade } from "@/lib/trading/types";
 import { timeframeLabel } from "@/lib/trading/symbols";
 import { cn } from "@/lib/utils";
 
 export default function OverviewPage() {
-  const { state, error, view } = useDashboard();
+  const { state, error, view, scope, setAccount, setView } = useDashboard();
   const [range, setRange] = useState<ChartRange>("1M");
   const [list, setList] = useState<"open" | "recent">("open");
   const [botFilter, setBotFilter] = useState<"running" | "paused">("running");
   const [selected, setSelected] = useState<Trade | null>(null);
 
+  const focused = scope?.account ?? null;
+  const accountCurve = useAccountCurve(focused?.id ?? null, focused?.balance);
   const curve = useMemo(
-    () => (state ? state.equity[view].map((p) => ({ x: Date.parse(p.created_at), y: p.equity })) : []),
-    [state, view],
+    () => (focused ? accountCurve : state ? state.equity[view].map((p) => ({ x: Date.parse(p.created_at), y: p.equity })) : []),
+    [state, view, focused, accountCurve],
   );
 
-  if (!state) {
+  if (!state || !scope) {
     return error ? <div className="py-20 text-center text-muted-foreground">{error}</div> : <PageSkeleton />;
   }
 
   const k = state.kpis[view];
   const settings = state.settings;
-  const accounts = state.brokers.filter((b) => (b.is_demo ? "demo" : "real") === view);
-  const accountIds = new Set(accounts.map((b) => b.id));
-  const bots = state.bots.filter((b) => b.broker_account_id && accountIds.has(b.broker_account_id));
-  const open = state.open_trades.filter((t) => t.book === view);
-  const recent = state.closed_trades.filter((t) => t.book === view && t.status !== "rejected").slice(0, 6);
+  const accounts = scope.accounts;
+  const bookAccounts = state.brokers.filter((b) => (b.is_demo ? "demo" : "real") === view);
+  const bots = state.bots.filter((b) => b.broker_account_id && scope.ids.has(b.broker_account_id));
+  const open = state.open_trades.filter((t) => inScope(scope, t));
+  const recent = state.closed_trades.filter((t) => inScope(scope, t) && t.status !== "rejected").slice(0, 6);
+  const totals = totalsByCurrency(accounts);
+  const main = totals[0] ?? { currency: "USD", balance: 0, equity: 0 };
+  const stats = tradeStats(state.closed_trades.filter((t) => inScope(scope, t)));
   const pnlByBot = new Map<string, number>();
   for (const t of [...state.open_trades, ...state.closed_trades]) {
     if (t.bot_id && t.status !== "rejected") pnlByBot.set(t.bot_id, (pnlByBot.get(t.bot_id) ?? 0) + t.pnl);
   }
-  const balance = accounts.reduce((sum, b) => sum + b.balance, 0);
-  const inTrades = accounts.reduce((sum, b) => sum + b.equity, 0) - balance;
+  const balance = main.balance;
+  const inTrades = main.equity - main.balance;
   const attention = accounts.filter((b) => b.status !== "connected");
   const dayLoss = Math.max(0, -k.today_pnl);
   const running = bots.filter((b) => b.status === "running");
@@ -58,14 +65,15 @@ export default function OverviewPage() {
         <Panel className="border-seal">
           <h2 className="text-base font-semibold text-ivory">Connect your first broker account</h2>
           <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-            binaryTrades trades only through accounts you connect. Use a demo account at Exness or Deriv to practise with your broker&apos;s demo
-            money, or a real account to trade real money. Everything on this dashboard comes from those accounts.
+            binaryTrades trades only through accounts you connect: Deriv, any MetaTrader 5 broker (Exness and others), cTrader, OANDA,
+            TradeLocker, Binance or Bybit. Start with a demo account to practise with your broker&apos;s demo money. Everything on this
+            dashboard comes from those accounts.
           </p>
           <Link
             href="/dashboard/brokers?connect=1"
             className="mt-4 inline-flex h-10 items-center rounded-xl bg-profit px-4 text-sm font-semibold text-ink"
           >
-            Connect Exness or Deriv
+            Connect a broker
           </Link>
         </Panel>
       </Workspace>
@@ -75,22 +83,39 @@ export default function OverviewPage() {
   return (
     <Workspace
       strip={
-        <Strip
-          icon={Wallet}
-          title={view === "real" ? "Real accounts" : "Demo accounts"}
-          sub={`${accounts.length} account${accounts.length === 1 ? "" : "s"} · ${view === "real" ? "real money" : "your broker's practice money"}`}
-          stats={[
-            { label: "Equity", value: money(k.equity), className: "col-span-2 sm:col-span-1" },
-            { label: "Today", value: money(k.today_pnl, "USD", true), tone: pnlClass(k.today_pnl) },
-            { label: "Win rate · 30d", value: k.closed_30d ? `${pct(k.win_rate_30d, 0)} · ${k.closed_30d}` : "—" },
-            {
-              label: "Drawdown",
-              value: `${k.drawdown_percent.toFixed(1)}% / ${settings.max_drawdown_percent}%`,
-              tone: k.drawdown_percent > settings.max_drawdown_percent * 0.6 ? "text-amber-300" : undefined,
-            },
-            { label: "Open", value: `${k.open_positions} / ${settings.max_open_trades}` },
-          ]}
-        />
+        focused ? (
+          <Strip
+            icon={Wallet}
+            title={focused.label}
+            sub={`${brokerKindName(focused.kind)}${focused.login ? ` · ${focused.login}` : ""} · ${focused.is_demo ? "demo" : "real money"} · ${focused.currency}`}
+            stats={[
+              { label: "Equity", value: money(focused.equity, focused.currency), className: "col-span-2 sm:col-span-1" },
+              { label: "Balance", value: money(focused.balance, focused.currency) },
+              { label: "In open trades", value: money(focused.equity - focused.balance, focused.currency, true), tone: pnlClass(focused.equity - focused.balance) },
+              { label: "Win rate · 30d", value: stats.closed ? `${pct(stats.winRate, 0)} · ${stats.closed}` : "—" },
+              { label: "Closed today", value: money(stats.todayClosed, focused.currency, true), tone: pnlClass(stats.todayClosed) },
+            ]}
+          />
+        ) : (
+          <Strip
+            icon={Wallet}
+            title={view === "real" ? "Real accounts" : "Demo accounts"}
+            sub={`${accounts.length} account${accounts.length === 1 ? "" : "s"} · ${view === "real" ? "real money" : "your broker's practice money"}${
+              totals.length > 1 ? ` · also ${totals.slice(1).map((t) => money(t.equity, t.currency)).join(", ")}` : ""
+            }`}
+            stats={[
+              { label: totals.length > 1 ? `Equity · ${main.currency}` : "Equity", value: money(main.equity, main.currency), className: "col-span-2 sm:col-span-1" },
+              { label: "Today", value: money(k.today_pnl, main.currency, true), tone: pnlClass(k.today_pnl) },
+              { label: "Win rate · 30d", value: k.closed_30d ? `${pct(k.win_rate_30d, 0)} · ${k.closed_30d}` : "—" },
+              {
+                label: "Drawdown",
+                value: `${k.drawdown_percent.toFixed(1)}% / ${settings.max_drawdown_percent}%`,
+                tone: k.drawdown_percent > settings.max_drawdown_percent * 0.6 ? "text-amber-300" : undefined,
+              },
+              { label: "Open", value: `${k.open_positions} / ${settings.max_open_trades}` },
+            ]}
+          />
+        )
       }
       aside={
         <>
@@ -124,7 +149,7 @@ export default function OverviewPage() {
                 );
               })
             ) : (
-              <p className="py-4 text-center text-sm text-muted-foreground">No {botFilter} bots on {view} accounts.</p>
+              <p className="py-4 text-center text-sm text-muted-foreground">No {botFilter} bots on {focused ? "this account" : `${view} accounts`}.</p>
             )}
           </div>
           <Link
@@ -136,7 +161,7 @@ export default function OverviewPage() {
 
           <div className="h-px bg-white/[0.06]" />
           <div className="flex items-center justify-between">
-            <AsideTitle icon={ShieldCheck}>Risk Guard</AsideTitle>
+            <AsideTitle icon={ShieldCheck}>Risk Guard · all {view}</AsideTitle>
             <Link href="/dashboard/risk" className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-profit max-lg:-my-3 max-lg:min-h-10">
               Edit →
             </Link>
@@ -169,12 +194,21 @@ export default function OverviewPage() {
       <GettingStarted />
       <NotifyPrompt />
 
+      {focused ? (
+        <button type="button" onClick={() => setView(view)} className="inline-flex min-h-10 items-center gap-1.5 self-start text-sm text-muted-foreground hover:text-profit">
+          <ArrowLeft className="h-4 w-4" /> All {view} accounts
+        </button>
+      ) : (
+        <AccountCards accounts={bookAccounts} onPick={setAccount} />
+      )}
+
       <Panel>
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold text-ivory">Equity</h2>
+          <h2 className="text-sm font-semibold text-ivory">{focused ? "Balance" : "Equity"}</h2>
           <RangePills value={range} options={CHART_RANGES} onChange={setRange} />
         </div>
-        <EquityChart points={inRange(curve, range)} />
+        <EquityChart points={inRange(curve, range)} currency={focused?.currency ?? main.currency} />
+        {focused && <p className="mt-2 text-[11px] text-muted-foreground">From this account&apos;s closed trades over the last 30 days.</p>}
       </Panel>
 
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -195,11 +229,73 @@ export default function OverviewPage() {
       {(list === "open" ? open : recent).length ? (
         (list === "open" ? open : recent).map((t) => <PositionCard key={t.id} trade={t} onChart={setSelected} />)
       ) : (
-        <EmptyState>{list === "open" ? `No open positions on ${view} accounts.` : "No closed trades yet."}</EmptyState>
+        <EmptyState>{list === "open" ? `No open positions on ${focused ? focused.label : `${view} accounts`}.` : "No closed trades yet."}</EmptyState>
       )}
       <TradeDialog trade={selected} botName={botName} onClose={() => setSelected(null)} />
     </Workspace>
   );
+}
+
+/** One card per account: tap to see just that account. Scrolls sideways on phones. */
+function AccountCards({ accounts, onPick }: { accounts: PublicBroker[]; onPick: (id: string) => void }) {
+  const { state } = useDashboard();
+  if (!state || accounts.length < 2) return null;
+  const openBy = new Map<string, number>();
+  for (const t of state.open_trades) if (t.broker_account_id) openBy.set(t.broker_account_id, (openBy.get(t.broker_account_id) ?? 0) + 1);
+  return (
+    <div className="-mx-3 flex snap-x gap-2 overflow-x-auto px-3 pb-1 no-scrollbar sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 xl:grid-cols-3">
+      {accounts.map((b) => {
+        const floating = b.equity - b.balance;
+        return (
+          <button
+            key={b.id}
+            type="button"
+            onClick={() => onPick(b.id)}
+            className="min-w-[230px] snap-start rounded-[16px] bg-panel p-3 text-left transition-colors hover:bg-white/[0.05] sm:min-w-0"
+          >
+            <div className="flex items-center gap-2">
+              <span className={cn("h-2 w-2 shrink-0 rounded-full", b.status === "connected" ? "bg-profit" : "bg-amber-300")} aria-label={b.status} />
+              <span className="min-w-0 flex-1 truncate text-sm font-semibold text-ivory">{b.label}</span>
+              <span className="rounded-md bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">{brokerKindName(b.kind)}</span>
+            </div>
+            <div className="mt-2 font-mono text-lg tabular-nums text-ivory">{money(b.equity, b.currency)}</div>
+            <div className="mt-0.5 flex gap-3 text-[11px] text-muted-foreground">
+              <span className={pnlClass(floating)}>{Math.abs(floating) > 0.005 ? `${money(floating, b.currency, true)} open` : "no open P/L"}</span>
+              <span>{openBy.get(b.id) ?? 0} open</span>
+            </div>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** One account's balance curve, fetched when the account is opened and kept for a minute. */
+const curveCache = new Map<string, { at: number; points: Array<{ x: number; y: number }> }>();
+function useAccountCurve(id: string | null, balance: number | undefined) {
+  const [points, setPoints] = useState<Array<{ x: number; y: number }>>([]);
+  useEffect(() => {
+    if (!id) return setPoints([]);
+    const key = `${id}:${balance}`;
+    const hit = curveCache.get(key) ?? curveCache.get(id);
+    if (hit) setPoints(hit.points);
+    if (hit && curveCache.get(key) && Date.now() - hit.at < 60_000) return;
+    let alive = true;
+    api<{ points: { t: number; balance: number }[] }>(`/api/brokers/${id}/curve`).then(
+      (r) => {
+        const pts = r.points.map((p) => ({ x: p.t, y: p.balance }));
+        curveCache.set(key, { at: Date.now(), points: pts });
+        curveCache.set(id, { at: 0, points: pts });
+        if (alive) setPoints(pts);
+      },
+      () => undefined,
+    );
+    return () => {
+      alive = false;
+    };
+    // A changed balance (a trade closed) refreshes the curve.
+  }, [id, balance]);
+  return points;
 }
 
 function GettingStarted() {

@@ -105,7 +105,7 @@ export function FeedbackProvider({ children }: { children: React.ReactNode }) {
               key={t.id}
               role="status"
               className={cn(
-                "pointer-events-auto flex w-full max-w-sm items-start gap-3 rounded-2xl border bg-[#111A16]/95 px-4 py-3 text-sm shadow-glass backdrop-blur-xl animate-in fade-in-0 slide-in-from-bottom-4",
+                "pointer-events-auto flex w-full max-w-sm items-start gap-3 rounded-2xl border bg-panel/95 px-4 py-3 text-sm shadow-glass backdrop-blur-xl animate-in fade-in-0 slide-in-from-bottom-4",
                 TONES[t.tone],
               )}
             >

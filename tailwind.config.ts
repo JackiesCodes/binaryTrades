@@ -57,12 +57,17 @@ const config: Config = {
         },
         // Banknote palette: ink-black green paper, "dollar bill" green,
         // foil-seal gold, note-paper cream, and a muted brick red for losses.
-        ink: "#0B120F",
-        panel: "#111A16",
-        profit: "#85BB65",
-        loss: "#D9634F",
-        gold: "#C8A24A",
-        ivory: "#EDE8D8",
+        // Values live in globals.css so light mode can swap them (html.light).
+        ink: "rgb(var(--c-ink) / <alpha-value>)",
+        panel: "rgb(var(--c-panel) / <alpha-value>)",
+        profit: "rgb(var(--c-profit) / <alpha-value>)",
+        loss: "rgb(var(--c-loss) / <alpha-value>)",
+        gold: "rgb(var(--c-gold) / <alpha-value>)",
+        ivory: "rgb(var(--c-ivory) / <alpha-value>)",
+        // Overlays: "white/x" lightens and "black/x" darkens in dark mode; light mode turns them into
+        // soft ink tints and paper wells, so every existing panel, border and hover keeps working.
+        white: "rgb(var(--c-hi) / <alpha-value>)",
+        black: "rgb(var(--c-lo) / <alpha-value>)",
       },
       borderRadius: {
         lg: "var(--radius)",
@@ -70,8 +75,8 @@ const config: Config = {
         sm: "calc(var(--radius) - 4px)",
       },
       boxShadow: {
-        lift: "inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 4px 14px rgba(0, 0, 0, 0.35)",
-        glass: "0 8px 32px rgba(0, 0, 0, 0.45)",
+        lift: "var(--shadow-lift)",
+        glass: "var(--shadow-glass)",
       },
       backgroundImage: {
         // Fine engraved-line texture, like the guilloché on a banknote.

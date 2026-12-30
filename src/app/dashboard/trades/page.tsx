@@ -32,10 +32,12 @@ function commissionOf(t: Trade): number {
 }
 
 export default function TradesPage() {
-  const { state, view } = useDashboard();
+  const { state, view, account, setAccount } = useDashboard();
   const [tab, setTab] = useState<Tab>("history");
   const [botId, setBotId] = useState("all");
-  const [accountId, setAccountId] = useState("all");
+  // The account filter is the same choice as the top bar's account picker.
+  const accountId = account ?? "all";
+  const setAccountId = (id: string) => (id === "all" ? setAccount(null) : setAccount(id));
   const [result, setResult] = useState<Result>("all");
   const [period, setPeriod] = useState<Period>("30");
   const [selected, setSelected] = useState<Trade | null>(null);
@@ -63,6 +65,7 @@ export default function TradesPage() {
 
   const bots = new Map(state.bots.map((b) => [b.id, b.name]));
   const accounts = state.brokers.filter((b) => (b.is_demo ? "demo" : "real") === view);
+  const cur = accounts.find((b) => b.id === accountId)?.currency ?? accounts[0]?.currency ?? "USD";
   const closed = filtered.closed;
   const net = closed.reduce((s, t) => s + t.pnl, 0);
   const commission = closed.reduce((s, t) => s + commissionOf(t), 0);
@@ -81,15 +84,15 @@ export default function TradesPage() {
         <Strip
           icon={CandlestickChart}
           title={botId === "all" ? "All bots" : bots.get(botId) ?? "Bot"}
-          sub={`${periodLabel} · ${view === "real" ? "Real" : "Demo"} accounts`}
+          sub={`${periodLabel} · ${accounts.find((b) => b.id === accountId)?.label ?? `${view === "real" ? "Real" : "Demo"} accounts`}`}
           stats={[
-            { label: "Net P&L", value: money(net, "USD", true), tone: pnlClass(net) },
+            { label: "Net P&L", value: money(net, cur, true), tone: pnlClass(net) },
             { label: "Trades", value: String(closed.length) },
             { label: "Won", value: closed.length ? pct((won.length / closed.length) * 100, 0) : "—" },
-            { label: "Commission", value: commission ? money(commission) : "—" },
+            { label: "Commission", value: commission ? money(commission, cur) : "—" },
             {
               label: "Best / worst",
-              value: best !== null ? `${money(best, "USD", true)} / ${money(worst, "USD", true)}` : "—",
+              value: best !== null ? `${money(best, cur, true)} / ${money(worst, cur, true)}` : "—",
               className: "col-span-2 sm:col-span-1",
             },
           ]}
@@ -148,7 +151,7 @@ export default function TradesPage() {
               ["Won", `${won.length} · ${money(grossWin, "USD", true)}`, "text-profit"],
               ["Lost", `${lost.length} · ${money(-grossLoss, "USD", true)}`, grossLoss ? "text-loss" : undefined],
               ["Commission (Deriv)", commission ? money(-commission, "USD", true) : "—"],
-              ["Net P&L", money(net, "USD", true), pnlClass(net)],
+              ["Net P&L", money(net, cur, true), pnlClass(net)],
               ["Average trade", closed.length ? money(net / closed.length, "USD", true) : "—"],
               ["Profit factor", grossLoss ? (grossWin / grossLoss).toFixed(2) : closed.length ? "∞" : "—"],
             ]}

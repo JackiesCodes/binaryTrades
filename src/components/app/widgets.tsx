@@ -174,25 +174,25 @@ export function AreaChart({
   const sy = (y: number) => height - ((y - minY) / (maxY - minY)) * height;
   const line = points.map((p, i) => `${i ? "L" : "M"}${sx(p.x).toFixed(1)},${sy(p.y).toFixed(1)}`).join(" ");
   const up = points[points.length - 1]!.y >= points[0]!.y;
-  const stroke = up ? "#85BB65" : "#D9634F";
+  const stroke = up ? "rgb(var(--c-profit))" : "rgb(var(--c-loss))";
   const id = up ? "area-up" : "area-down";
 
   return (
     <svg viewBox={`0 0 ${W} ${height}`} preserveAspectRatio="none" className="w-full" style={{ height }} role="img" aria-label="Equity curve">
       <defs>
         <linearGradient id={id} x1="0" x2="0" y1="0" y2="1">
-          <stop offset="0" stopColor={stroke} stopOpacity="0.3" />
-          <stop offset="1" stopColor={stroke} stopOpacity="0" />
+          <stop style={{ stopColor: stroke }} offset="0" stopOpacity="0.3" />
+          <stop style={{ stopColor: stroke }} offset="1" stopOpacity="0" />
         </linearGradient>
       </defs>
       {[0.25, 0.5, 0.75].map((f) => (
-        <line key={f} x1="0" x2={W} y1={height * f} y2={height * f} stroke="rgba(255,255,255,0.05)" />
+        <line style={{ stroke: "rgb(var(--c-hi) / 0.06)" }} key={f} x1="0" x2={W} y1={height * f} y2={height * f} />
       ))}
       {baseline !== undefined && (
-        <line x1="0" x2={W} y1={sy(baseline)} y2={sy(baseline)} stroke="rgba(255,255,255,0.2)" strokeDasharray="4 4" />
+        <line style={{ stroke: "rgb(var(--c-hi) / 0.2)" }} x1="0" x2={W} y1={sy(baseline)} y2={sy(baseline)} strokeDasharray="4 4" />
       )}
       <path d={`${line} L${W},${height} L0,${height} Z`} fill={`url(#${id})`} />
-      <path d={line} fill="none" stroke={stroke} strokeWidth="2" vectorEffect="non-scaling-stroke" />
+      <path style={{ stroke }} d={line} fill="none" strokeWidth="2" vectorEffect="non-scaling-stroke" />
     </svg>
   );
 }

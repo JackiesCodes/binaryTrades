@@ -27,7 +27,7 @@ export default function BotsPage() {
 type Filter = "all" | "running" | "paused";
 
 function BotsPageInner() {
-  const { state, view } = useDashboard();
+  const { state, view, scope } = useDashboard();
   const params = useSearchParams();
   const formRef = useRef<HTMLDivElement>(null);
   const [filter, setFilter] = useState<Filter>("all");
@@ -40,9 +40,9 @@ function BotsPageInner() {
 
   if (!state) return <PageSkeleton />;
 
-  const accounts = new Set(state.brokers.filter((b) => (b.is_demo ? "demo" : "real") === view).map((b) => b.id));
-  const hasBoth = state.brokers.some((b) => b.is_demo) && state.brokers.some((b) => !b.is_demo);
-  // Bots follow the Real / Demo switch; bots without an account always show.
+  const accounts = scope?.ids ?? new Set<string>();
+  const hasBoth = (state.brokers.some((b) => b.is_demo) && state.brokers.some((b) => !b.is_demo)) || Boolean(scope?.account);
+  // Bots follow the account picker; bots without an account always show.
   const all = state.bots.filter((b) => !hasBoth || !b.broker_account_id || accounts.has(b.broker_account_id));
   const running = all.filter((b) => b.status === "running");
   const shown = filter === "all" ? all : filter === "running" ? running : all.filter((b) => b.status !== "running");
@@ -56,7 +56,7 @@ function BotsPageInner() {
         <Strip
           icon={BotIcon}
           title="Bots"
-          sub={hasBoth ? (view === "real" ? "On real accounts" : "On demo accounts") : "All your bots"}
+          sub={scope?.account ? `On ${scope.account.label}` : hasBoth ? (view === "real" ? "On real accounts" : "On demo accounts") : "All your bots"}
           stats={[
             { label: "Bots", value: String(all.length) },
             { label: "Running", value: String(running.length), tone: running.length ? "text-profit" : undefined },
