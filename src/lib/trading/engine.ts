@@ -6,7 +6,7 @@ import { checkPriceAlerts, fetchRecentCandles } from "@/lib/markets/server-alert
 import { decryptSecret, encryptSecret } from "@/lib/secrets";
 import { atrSeries, getStrategy } from "@/lib/strategies";
 import { resolveLevels } from "@/lib/strategies/backtest";
-import { SCRIPT_STRATEGY_ID, scriptStrategy, type ScriptContext } from "@/lib/strategies/script";
+import { HIGHER_CANDLES, SCRIPT_STRATEGY_ID, higherTimeframes, scriptStrategy, type ScriptContext } from "@/lib/strategies/script";
 import { activeChallenge, advanceBookState, checkRisk, derivStake } from "@/lib/trading/risk";
 import { forUser, getSettings, getStore, log, newId, nowIso, updateSettings } from "@/lib/trading/store";
 import { allowedMultipliers, isAutoMultiplier, roomMultiplier, tradeMultiplier } from "@/lib/trading/symbols";
@@ -938,31 +938,48 @@ export async function scriptContext(bot: Bot): Promise<ScriptContext> {
     trail: bot.trail ?? null,
     multiplier: broker?.kind === "deriv" ? roomMultiplier(bot.symbol, bot.deriv_multiplier, await marketMultipliers(bot.symbol)) : null,
     hours: bot.trading_hours ?? null,
+    higher: await higherCandles(bot),
   };
+}
+
+/** Closed candles of the higher timeframes a script bot reads with higher(…), from the bot's own price source. */
+export async function higherCandles(bot: Bot): Promise<Record<string, Candle[]> | undefined> {
+  const code = bot.strategy?.id === SCRIPT_STRATEGY_ID ? bot.strategy.code : null;
+  const tfs = code ? higherTimeframes(code).filter((tf) => tf > bot.timeframe && tf % bot.timeframe === 0) : [];
+  if (!tfs.length) return undefined;
+  const out: Record<string, Candle[]> = {};
+  await Promise.all(
+    tfs.map(async (tf) => {
+      // If one can't be loaded the script builds it from the bot's own candles instead.
+      const candles = await botCandles(bot, HIGHER_CANDLES, tf).catch(() => null);
+      if (candles?.length) out[String(tf)] = candles;
+    }),
+  );
+  return out;
 }
 
 /**
  * Closed candles for a bot: from its own MT5 broker when price_source is "broker"
  * (null while the bridge EA hasn't sent them yet), otherwise from Deriv.
  */
-export async function botCandles(bot: Bot, count = 400): Promise<Candle[] | null> {
+export async function botCandles(bot: Bot, count = 400, timeframe = bot.timeframe): Promise<Candle[] | null> {
   if (bot.price_source === "broker" && bot.broker_account_id) {
     const broker = await forUser(bot.user_id).brokers.get(bot.broker_account_id);
     if (broker && isApiBroker(broker)) {
       const key = `${broker.id}|${bot.symbol}`;
-      const candles = await sharedCandles(key, bot.timeframe, count, () =>
-        deps.apiAdapter(broker.kind).candles(apiCredentials(broker), bot.symbol, bot.timeframe, count + 5),
+      const candles = await sharedCandles(key, timeframe, count, () =>
+        deps.apiAdapter(broker.kind).candles(apiCredentials(broker), bot.symbol, timeframe, count + 5),
       );
-      return closedCandles(candles, bot.timeframe);
+      return closedCandles(candles, timeframe);
     }
     if (broker?.kind === "mt5") {
-      const data = await getStore().market_data.get(marketDataId(broker.id, bot.symbol, bot.timeframe));
+      const data = await getStore().market_data.get(marketDataId(broker.id, bot.symbol, timeframe));
       if (!data?.bars.length) return null;
       // The EA sends closed bars only, stamped in broker server time.
       return data.bars.slice(-count).map(([epoch, open, high, low, close]) => ({ epoch, open, high, low, close }));
     }
   }
-  return closedCandles(await sharedCandles(bot.data_symbol, bot.timeframe, count), bot.timeframe);
+  return closedCandles(await sharedCandles(bot.data_symbol, timeframe, count), timeframe);
 }
 
 /**

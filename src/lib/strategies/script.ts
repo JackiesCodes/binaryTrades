@@ -225,6 +225,42 @@ function macd(src, fast, slow, signal) {
     return { macd: line, signal: sig, histogram: line.map((v, i) => v - sig[i]) };
   });
 }
+/**
+ * Candles of a higher timeframe (seconds, e.g. 900 = 15m, 14400 = 4H): { time, open, high, low, close, at(i) }.
+ * at(i) is the index of the last higher candle that had CLOSED when bar i closed (-1 if none), so
+ * h.close[h.at(i)] never looks ahead. Live: the bot's own price feed. Tests: built from these bars.
+ */
+const __step = bars.length > 1 ? Math.max(1, Math.min(...bars.slice(1, 50).map((b, k) => b.time - bars[k].time).filter((d) => d > 0))) : 60;
+const __higher = new Map();
+function higher(tf) {
+  if (!Number.isInteger(tf) || tf <= __step || tf % __step !== 0) throw new Error("higher(seconds): use a whole number of seconds larger than this bot's candles and a multiple of them, e.g. higher(900) for 15 minutes or higher(14400) for 4 hours");
+  if (__higher.has(tf)) return __higher.get(tf);
+  let src = __context.higher && __context.higher[String(tf)];
+  if (!Array.isArray(src) || !src.length) {
+    // Tests and charts: build them from the bars (only candles whose whole period is covered and closed).
+    src = [];
+    let cur = null;
+    for (const b of bars) {
+      const start = Math.floor(b.time / tf) * tf;
+      if (!cur || cur.epoch !== start) { if (cur) src.push(cur); cur = { epoch: start, open: b.open, high: b.high, low: b.low, close: b.close }; }
+      else { if (b.high > cur.high) cur.high = b.high; if (b.low < cur.low) cur.low = b.low; cur.close = b.close; }
+    }
+    if (cur) src.push(cur);
+  }
+  const h = { time: src.map((c) => c.epoch), open: src.map((c) => c.open), high: src.map((c) => c.high), low: src.map((c) => c.low), close: src.map((c) => c.close) };
+  // Last higher candle closed when each bar closed.
+  const closedAt = new Array(bars.length);
+  let k = -1;
+  for (let i = 0; i < bars.length; i++) {
+    const t = bars[i].time + __step;
+    while (k + 1 < h.time.length && h.time[k + 1] + tf <= t) k++;
+    closedAt[i] = k;
+  }
+  h.at = (i) => (i >= 0 && i < closedAt.length ? closedAt[i] : -1);
+  Object.freeze(h);
+  __higher.set(tf, h);
+  return h;
+}
 function __at(x, i) { return Array.isArray(x) ? x[i] : x; }
 function crossover(a, b, i) { return i > 0 && __at(a, i - 1) <= __at(b, i - 1) && __at(a, i) > __at(b, i); }
 function crossunder(a, b, i) { return i > 0 && __at(a, i - 1) >= __at(b, i - 1) && __at(a, i) < __at(b, i); }
@@ -333,6 +369,25 @@ export interface ScriptContext {
   multiplier?: number | null;
   /** Trading hours: canOpen(i) in the script is false for bars whose trade would open outside them. */
   hours?: TradingHours | null;
+  /**
+   * Closed candles of the higher timeframes the script asks for with higher(seconds), keyed by seconds.
+   * Live bots get them from their own price source; when missing (tests), they're built from the bars.
+   */
+  higher?: Record<string, Candle[]>;
+}
+
+/** Most higher timeframes one script may read, and how many candles of each a live bot downloads. */
+export const MAX_HIGHER_TIMEFRAMES = 3;
+export const HIGHER_CANDLES = 300;
+
+/** The higher timeframes a script reads with higher(900), higher(14400)… (whole seconds above one minute, up to a week). */
+export function higherTimeframes(code: string): number[] {
+  const out = new Set<number>();
+  for (const m of code.matchAll(/\bhigher\(\s*(\d+)\s*[,)]/g)) {
+    const tf = Number(m[1]);
+    if (tf > 60 && tf <= 7 * 86400 && tf % 60 === 0) out.add(tf);
+  }
+  return [...out].sort((a, b) => a - b).slice(0, MAX_HIGHER_TIMEFRAMES);
 }
 
 /** The context as the sandbox sees it: hours become one flag per bar (1 = may open on the next bar). */
@@ -510,7 +565,7 @@ export async function runScriptAlert(
 }
 
 /** A deterministic random-walk series used to check a script before any market data is fetched. */
-export function sampleCandles(count = 300): Candle[] {
+export function sampleCandles(count = 300, step = 3600): Candle[] {
   let seed = 42;
   const rand = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
   let price = 1000;
@@ -520,7 +575,7 @@ export function sampleCandles(count = 300): Candle[] {
     const close = Math.max(1, open * (1 + (rand() - 0.5) * 0.02));
     price = close;
     return {
-      epoch: start + i * 3600,
+      epoch: start + i * step,
       open,
       close,
       high: Math.max(open, close) * (1 + rand() * 0.005),
@@ -536,7 +591,8 @@ export async function checkScript(code: string, params: Record<string, number> =
       "This looks like TradingView Pine Script. Pine runs only on TradingView — use a TradingView alerts bot for it, or write the strategy in JavaScript here.",
     );
   }
-  return runScript(await loadScriptEngine(), code, sampleCandles(), params);
+  // Scripts that read higher timeframes are checked on 1-minute candles, so higher(900) etc. make sense.
+  return runScript(await loadScriptEngine(), code, higherTimeframes(code).length ? sampleCandles(300, 60) : sampleCandles(), params);
 }
 
 export const SCRIPT_RISK_PARAMS = [

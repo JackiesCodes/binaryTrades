@@ -6,7 +6,8 @@ import { withUser } from "@/lib/auth/users";
 import { jsonError, zodError } from "@/lib/http";
 import { runBacktest } from "@/lib/strategies/backtest";
 import { sanitizeTrail } from "@/lib/trading/trail";
-import { MAX_SCRIPT_LENGTH, ScriptError, checkScript, runScriptAlert, scriptStrategy } from "@/lib/strategies/script";
+import { HIGHER_CANDLES, MAX_SCRIPT_LENGTH, ScriptError, checkScript, higherTimeframes, runScriptAlert, scriptStrategy } from "@/lib/strategies/script";
+import type { Candle } from "@/lib/strategies/types";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -27,6 +28,23 @@ const schema = z.object({
   /** A sample TradingView alert to run through onAlert(alert, i) on the latest candles. */
   alert: z.record(z.unknown()).optional(),
 });
+
+/** Closed candles of the higher timeframes the script reads with higher(…), as a live bot gets them. */
+async function higherFor(code: string, dataSymbol: string, timeframe: number): Promise<Record<string, Candle[]> | undefined> {
+  const tfs = higherTimeframes(code).filter((tf) => tf > timeframe && tf % timeframe === 0);
+  if (!tfs.length) return undefined;
+  const now = Date.now() / 1000;
+  const out: Record<string, Candle[]> = {};
+  await Promise.all(
+    tfs.map(async (tf) => {
+      // If one can't be loaded the script builds it from the test's own candles instead.
+      const c = await derivCandles(dataSymbol, tf, HIGHER_CANDLES).catch(() => []);
+      const closed = c.filter((k) => k.epoch + tf <= now);
+      if (closed.length) out[String(tf)] = closed;
+    }),
+  );
+  return out;
+}
 
 export const POST = withUser(async (_user, request) => {
   const parsed = schema.safeParse(await request.json().catch(() => null));
@@ -54,7 +72,12 @@ export const POST = withUser(async (_user, request) => {
         input.code,
         recent,
         params,
-        { live: false, account: { broker: "test", balance: 10000, equity: 10000, currency: "USD", is_demo: true }, broker_position: null },
+        {
+          live: false,
+          account: { broker: "test", balance: 10000, equity: 10000, currency: "USD", is_demo: true },
+          broker_position: null,
+          higher: await higherFor(input.code, input.data_symbol, input.timeframe),
+        },
         input.alert,
       );
       return NextResponse.json({
@@ -89,6 +112,7 @@ export const POST = withUser(async (_user, request) => {
       account: { broker: "test", balance: 10000, equity: 10000, currency: "USD", is_demo: true },
       broker_position: null,
       trail,
+      higher: await higherFor(input.code, input.data_symbol, input.timeframe),
     });
     const result = runBacktest(candles, def, params, {
       trail,

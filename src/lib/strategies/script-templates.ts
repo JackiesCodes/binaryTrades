@@ -322,6 +322,76 @@ function onBar(i) {
 `,
   },
   {
+    id: "trend_stack",
+    name: "Trend stack: 4H → 15m → 1m",
+    description:
+      "Trades 1-minute candles only when the 4H and 15m trends agree (higher highs and lows, or lower highs and lows). Enters after two 1m candles in that direction, closes at a small profit, opens again, and closes when the 15m or 4H stops agreeing. Run it on 1m candles.",
+    code: `// Trend stack — 4H and 15m trend agree → trade the 1m.
+// Trend = swing structure: up when the last two swing highs AND lows are higher (HH + HL),
+// down when they're both lower (LH + LL), otherwise no trend.
+// Run on 1-minute candles. Sizes: with risk "Fixed $5" and the $5 stop below, gold trades 0.01 lot.
+
+const swing4h = input("swing_4h", 5);    // 4H candles each side of a swing high / low
+const swing15 = input("swing_15m", 3);   // 15m candles each side of a swing high / low
+const profit = input("profit", 1);       // close at this price move (gold 0.01 lot: $1 move = $1)
+const spread = input("spread", 0.2);     // buys close at the bid, so their target adds the spread
+const stopMove = input("stop", 5);       // safety stop (price move); none of your rules used one
+
+const h4 = higher(14400);   // 4-hour candles
+const m15 = higher(900);    // 15-minute candles
+
+// Trend after each higher-timeframe candle closed (a swing point counts once k candles after it).
+function trendOf(h, k) {
+  const t = new Array(h.close.length).fill(0);
+  const highs = [], lows = [];
+  for (let i = 0; i < h.close.length; i++) {
+    const j = i - k;
+    if (j >= k) {
+      let isHigh = true, isLow = true;
+      for (let x = j - k; x <= j + k; x++) {
+        if (x === j) continue;
+        if (h.high[x] >= h.high[j]) isHigh = false;
+        if (h.low[x] <= h.low[j]) isLow = false;
+      }
+      if (isHigh) highs.push(h.high[j]);
+      if (isLow) lows.push(h.low[j]);
+    }
+    if (highs.length >= 2 && lows.length >= 2) {
+      const h1 = highs[highs.length - 2], h2 = highs[highs.length - 1];
+      const l1 = lows[lows.length - 2], l2 = lows[lows.length - 1];
+      if (h2 > h1 && l2 > l1) t[i] = 1;        // HH + HL: up
+      else if (h2 < h1 && l2 < l1) t[i] = -1;  // LH + LL: down
+    }
+  }
+  return t;
+}
+const trend4h = trendOf(h4, swing4h);
+const trend15 = trendOf(m15, swing15);
+const at = (t, h, i) => (h.at(i) >= 0 ? t[h.at(i)] : 0);
+
+function onBar(i) {
+  if (i < 1) return "close";
+  const d4 = at(trend4h, h4, i), d15 = at(trend15, m15, i);
+  const dir = d4 !== 0 && d4 === d15 ? d4 : 0;
+  const side = position.side === "long" ? 1 : position.side === "short" ? -1 : 0;
+
+  // In a trade: keep it while both trends agree with it, close when they don't.
+  if (side !== 0) return side === dir ? (side === 1 ? "buy" : "sell") : "close";
+  if (dir === 0 || !canOpen(i)) return "close";
+
+  // Two 1m candles in the trend's direction, or straight after a profit taken in this direction.
+  const two = Math.sign(close[i] - open[i]) === dir && Math.sign(close[i - 1] - open[i - 1]) === dir;
+  const again = lastExit !== null && lastExit.reason === "target" && lastExit.side === (dir === 1 ? "long" : "short") && i - lastExit.index <= 2;
+  if (!two && !again) return "close";
+
+  const p = close[i];
+  return dir === 1
+    ? { action: "buy", stop: p - stopMove, target: p + profit + spread, restart: true }
+    : { action: "sell", stop: p + stopMove, target: p - profit, restart: true };
+}
+`,
+  },
+  {
     id: "connection_test",
     name: "Connection test (tiny trades, open → close)",
     description:
@@ -389,6 +459,7 @@ export const SCRIPT_REFERENCE: Array<{ name: string; detail: string }> = [
   { name: "hl2 hlc3 bars", detail: "(high+low)/2, (high+low+close)/3, and bars[i] = { time, open, high, low, close }." },
   { name: 'input("name", 20)', detail: "A setting you can change per bot without editing the code." },
   { name: "sma ema rma rsi (src, n)", detail: "Moving averages and RSI. e.g. ema(close, 50)" },
+  { name: "higher(seconds)", detail: "Candles of a higher timeframe, e.g. higher(900) = 15m, higher(14400) = 4H: { time, open, high, low, close, at(i) }. h.at(i) is the last one closed when bar i closed (-1 if none), e.g. h.close[h.at(i)]. Live bots download them; tests build them from the bars." },
   { name: "atr(n)", detail: "Average True Range. Stops are set from ATR(14) × the bot's stop setting." },
   { name: "highest lowest stdev change (src, n)", detail: "Rolling high / low / standard deviation / difference." },
   { name: "bollinger(src, n, mult)", detail: "{ upper, middle, lower }" },

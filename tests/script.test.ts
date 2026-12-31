@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { runBacktest } from "@/lib/strategies/backtest";
-import { ScriptError, checkScript, loadScriptEngine, looksLikePine, runScript, runScriptAlert, sampleCandles, scriptStrategy } from "@/lib/strategies/script";
+import { ScriptError, checkScript, higherTimeframes, loadScriptEngine, looksLikePine, runScript, runScriptAlert, sampleCandles, scriptStrategy } from "@/lib/strategies/script";
 import { SCRIPT_TEMPLATES } from "@/lib/strategies/script-templates";
 import { inTradingHours } from "@/lib/trading/hours";
 
@@ -28,7 +28,10 @@ describe("script bots", () => {
   it("runs every template and backtests it", async () => {
     for (const t of SCRIPT_TEMPLATES) {
       const def = await scriptStrategy(t.code);
-      const result = runBacktest(candles, def, { atr_mult: 2, rr: 2 }, { initialBalance: 10_000, riskPercent: 1, costPercent: 0.02, timeframe: 3600 });
+      // Templates that read higher timeframes run on 1-minute candles.
+      const tf = higherTimeframes(t.code).length ? 60 : 3600;
+      const bars = tf === 60 ? sampleCandles(1500, 60) : candles;
+      const result = runBacktest(bars, def, { atr_mult: 2, rr: 2 }, { initialBalance: 10_000, riskPercent: 1, costPercent: 0.02, timeframe: tf });
       expect(Number.isFinite(result.metrics.return_percent)).toBe(true);
     }
   });

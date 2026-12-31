@@ -5,7 +5,7 @@ import { jsonError } from "@/lib/http";
 import { getStrategy } from "@/lib/strategies";
 import { runBacktest } from "@/lib/strategies/backtest";
 import { SCRIPT_STRATEGY_ID, ScriptError, scriptStrategy } from "@/lib/strategies/script";
-import { botCandles, marketMultipliers } from "@/lib/trading/engine";
+import { botCandles, higherCandles, marketMultipliers } from "@/lib/trading/engine";
 import { inTradingHours } from "@/lib/trading/hours";
 import { forUser } from "@/lib/trading/store";
 import { isAutoMultiplier, roomMultiplier, symbolLabel } from "@/lib/trading/symbols";
@@ -49,6 +49,7 @@ export const GET = withUser<{ params: { id: string } }>(async (user, _request, {
             trail: bot.trail ?? null,
             multiplier,
             hours,
+            higher: await higherCandles(bot),
           })
         : getStrategy(bot.strategy.id);
   } catch (error) {
