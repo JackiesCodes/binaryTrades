@@ -416,8 +416,10 @@ function CodeEditor({ value, onChange, errorLine }: { value: string; onChange: (
   return (
     <div className="flex overflow-hidden rounded-xl border border-white/10 bg-black/30 focus-within:border-profit/40">
       {/* The line numbers sit in a box exactly as tall as the editor (they used to be as tall as the
-          whole script, so a long script showed numbers running on below the editor). */}
-      <div aria-hidden className="relative shrink-0 border-r border-white/5" style={{ width: `calc(${String(lines).length}ch + 1.25rem)` }}>
+          whole script, so a long script showed numbers running on below the editor).
+          Phones: long lines wrap instead of scrolling sideways, so the numbers (which can't follow
+          wrapped lines) are left out there. */}
+      <div aria-hidden className="relative hidden shrink-0 border-r border-white/5 sm:block" style={{ width: `calc(${String(lines).length}ch + 1.25rem)` }}>
         <div
           ref={gutter}
           className="absolute inset-0 select-none overflow-hidden py-3 pl-2 pr-2 text-right font-mono text-xs leading-5 text-muted-foreground/60"
@@ -445,8 +447,7 @@ function CodeEditor({ value, onChange, errorLine }: { value: string; onChange: (
         autoCapitalize="off"
         autoCorrect="off"
         aria-label="Strategy script"
-        wrap="off"
-        className="scrollbar-thin h-[22rem] min-w-0 flex-1 resize-y bg-transparent p-3 font-mono text-base leading-5 text-foreground outline-none sm:h-[26rem] sm:text-xs sm:leading-5"
+        className="scrollbar-thin h-[22rem] min-w-0 flex-1 resize-y whitespace-pre-wrap bg-transparent p-3 font-mono text-base leading-5 [overflow-wrap:anywhere] sm:whitespace-pre sm:[overflow-wrap:normal] text-foreground outline-none sm:h-[26rem] sm:text-xs sm:leading-5"
       />
     </div>
   );
