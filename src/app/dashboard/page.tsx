@@ -234,14 +234,14 @@ export default function OverviewPage() {
   );
 }
 
-/** One card per account: tap to see just that account. Scrolls sideways on phones. */
+/** One card per account: tap to see just that account. Two columns on phones, more on wider screens. */
 function AccountCards({ accounts, onPick }: { accounts: PublicBroker[]; onPick: (id: string) => void }) {
   const { state } = useDashboard();
   if (!state || accounts.length < 2) return null;
   const openBy = new Map<string, number>();
   for (const t of state.open_trades) if (t.broker_account_id) openBy.set(t.broker_account_id, (openBy.get(t.broker_account_id) ?? 0) + 1);
   return (
-    <div className="-mx-3 flex snap-x gap-2 overflow-x-auto px-3 pb-1 no-scrollbar sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 xl:grid-cols-3">
+    <div className="grid grid-cols-2 gap-2 xl:grid-cols-3">
       {accounts.map((b) => {
         const floating = b.equity - b.balance;
         return (
@@ -249,15 +249,15 @@ function AccountCards({ accounts, onPick }: { accounts: PublicBroker[]; onPick: 
             key={b.id}
             type="button"
             onClick={() => onPick(b.id)}
-            className="min-w-[230px] snap-start rounded-[16px] bg-panel p-3 text-left transition-colors hover:bg-white/[0.05] sm:min-w-0"
+            className="min-w-0 rounded-[16px] bg-panel p-3 text-left transition-colors hover:bg-white/[0.05] active:bg-white/[0.06]"
           >
             <div className="flex items-center gap-2">
               <span className={cn("h-2 w-2 shrink-0 rounded-full", b.status === "connected" ? "bg-profit" : "bg-amber-300")} aria-label={b.status} />
               <span className="min-w-0 flex-1 truncate text-sm font-semibold text-ivory">{b.label}</span>
-              <span className="rounded-md bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">{brokerKindName(b.kind)}</span>
+              <span className="hidden rounded-md bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground sm:inline">{brokerKindName(b.kind)}</span>
             </div>
-            <div className="mt-2 font-mono text-lg tabular-nums text-ivory">{money(b.equity, b.currency)}</div>
-            <div className="mt-0.5 flex gap-3 text-[11px] text-muted-foreground">
+            <div className="mt-2 truncate font-mono text-base tabular-nums text-ivory sm:text-lg">{money(b.equity, b.currency)}</div>
+            <div className="mt-0.5 flex flex-wrap gap-x-3 text-[11px] text-muted-foreground">
               <span className={pnlClass(floating)}>{Math.abs(floating) > 0.005 ? `${money(floating, b.currency, true)} open` : "no open P/L"}</span>
               <span>{openBy.get(b.id) ?? 0} open</span>
             </div>

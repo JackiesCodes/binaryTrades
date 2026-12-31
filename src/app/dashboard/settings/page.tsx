@@ -6,6 +6,8 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   Bell,
   Bot as BotIcon,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Download,
   Gauge,
@@ -45,31 +47,31 @@ import { cn } from "@/lib/utils";
 
 type SectionId = "profile" | "security" | "risk" | "bots" | "brokers" | "alerts" | "appearance" | "privacy";
 
-const GROUPS: Array<{ label: string; items: Array<{ id: SectionId; label: string; icon: typeof UserRound; find: string }> }> = [
+const GROUPS: Array<{ label: string; items: Array<{ id: SectionId; label: string; icon: typeof UserRound; find: string; hint: string }> }> = [
   {
     label: "Account",
     items: [
-      { id: "profile", label: "Profile", icon: UserRound, find: "name email time zone timezone" },
-      { id: "security", label: "Sign-in & devices", icon: KeyRound, find: "password sign in sign out devices security new sign-in email" },
+      { id: "profile", label: "Profile", icon: UserRound, find: "name email time zone timezone", hint: "Name, email, time zone" },
+      { id: "security", label: "Sign-in & devices", icon: KeyRound, find: "password sign in sign out devices security new sign-in email", hint: "Password, devices, sign-in alerts" },
     ],
   },
   {
     label: "Trading",
     items: [
-      { id: "risk", label: "Risk Guard", icon: ShieldCheck, find: "daily loss limit drawdown max open trades per bot kill switch per account limits risk" },
-      { id: "bots", label: "Bot defaults", icon: BotIcon, find: "timeframe risk per trade protect profits trailing start paused confirm real orders new bots" },
-      { id: "brokers", label: "Brokers", icon: PlugZap, find: "brokers accounts deriv mt5 metarpc connect" },
+      { id: "risk", label: "Risk Guard", icon: ShieldCheck, find: "daily loss limit drawdown max open trades per bot kill switch per account limits risk", hint: "Loss limits, drawdown, kill switch" },
+      { id: "bots", label: "Bot defaults", icon: BotIcon, find: "timeframe risk per trade protect profits trailing start paused confirm real orders new bots", hint: "What new bots start with" },
+      { id: "brokers", label: "Brokers", icon: PlugZap, find: "brokers accounts deriv mt5 metarpc connect", hint: "Your connected accounts" },
     ],
   },
   {
     label: "Alerts",
-    items: [{ id: "alerts", label: "Notifications", icon: Bell, find: "notifications email alerts trades problems daily summary weekly report broker disconnected quiet hours push" }],
+    items: [{ id: "alerts", label: "Notifications", icon: Bell, find: "notifications email alerts trades problems daily summary weekly report broker disconnected quiet hours push", hint: "Phone alerts, summary time, quiet hours" }],
   },
   {
     label: "App",
     items: [
-      { id: "appearance", label: "Appearance & data", icon: Palette, find: "theme light dark system open on dashboard amounts rounded data saver refresh" },
-      { id: "privacy", label: "Privacy & account", icon: Download, find: "download export csv spreadsheet data delete account" },
+      { id: "appearance", label: "Appearance & data", icon: Palette, find: "theme light dark system open on dashboard amounts rounded data saver refresh", hint: "Theme, data saver, refresh" },
+      { id: "privacy", label: "Privacy & account", icon: Download, find: "download export csv spreadsheet data delete account", hint: "Download your data, delete account" },
     ],
   },
 ];
@@ -90,17 +92,29 @@ function Settings() {
   const pathname = usePathname();
   const [query, setQuery] = useState("");
   const asked = params.get("s") as SectionId | null;
-  const section: SectionId = SECTIONS.some((s) => s.id === asked) ? asked! : "profile";
+  // Phones: no section chosen = the list of sections (like a phone's own Settings app).
+  // Larger screens always show a section next to the menu (Profile first).
+  const chosen = SECTIONS.some((s) => s.id === asked);
+  const section: SectionId = chosen ? asked! : "profile";
 
   const q = query.trim().toLowerCase();
   const matches = useMemo(
     () => (q ? SECTIONS.filter((s) => `${s.label} ${s.find}`.toLowerCase().includes(q)) : SECTIONS),
     [q],
   );
-  const go = (id: SectionId) => router.replace(`${pathname}?s=${id}`, { scroll: false });
-  // Searching jumps to the first section that has it.
+  const isDesktop = () => window.matchMedia("(min-width: 1024px)").matches;
+  // Phones push a page (so Back returns to the list); larger screens just swap the panel.
+  const go = (id: SectionId) => {
+    if (isDesktop()) router.replace(`${pathname}?s=${id}`, { scroll: false });
+    else {
+      router.push(`${pathname}?s=${id}`);
+      window.scrollTo(0, 0);
+    }
+  };
+  const back = () => router.push(pathname);
+  // Larger screens: searching jumps to the first section that has it (phones filter the list instead).
   useEffect(() => {
-    if (q && matches.length && !matches.some((m) => m.id === section)) go(matches[0]!.id);
+    if (q && matches.length && !matches.some((m) => m.id === section) && isDesktop()) go(matches[0]!.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q, matches]);
 
@@ -109,7 +123,7 @@ function Settings() {
 
   return (
     <div className="mx-auto w-full max-w-6xl">
-      <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+      <div className={cn("mb-5 flex-col gap-3 sm:flex-row sm:items-end sm:justify-between", chosen ? "hidden lg:flex" : "flex")}>
         <div>
           <h1 className="text-2xl font-bold text-ivory sm:text-3xl">Settings</h1>
           <p className="text-sm text-muted-foreground">Everything you can change, in one place.</p>
@@ -123,24 +137,39 @@ function Settings() {
 
       <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
         <nav aria-label="Settings sections" className="lg:sticky lg:top-4 lg:w-56 lg:shrink-0">
-          {/* Phones: one scrolling row. Larger screens: grouped list. */}
-          <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1 lg:hidden">
-            {matches.map((s) => (
-              <button
-                key={s.id}
-                type="button"
-                onClick={() => go(s.id)}
-                aria-current={s.id === section ? "page" : undefined}
-                ref={s.id === section ? (el) => el?.scrollIntoView({ block: "nearest", inline: "center" }) : undefined}
-                className={cn(
-                  "flex h-10 shrink-0 items-center gap-2 rounded-xl px-3.5 text-sm",
-                  s.id === section ? "bg-profit/15 font-semibold text-profit" : "bg-panel text-muted-foreground",
-                )}
-              >
-                <s.icon className="h-4 w-4" /> {s.label}
-              </button>
-            ))}
-          </div>
+          {/* Phones: grouped list of sections to tap into. Larger screens: the menu beside the section. */}
+          {!chosen && (
+            <div className="space-y-5 lg:hidden">
+              {GROUPS.map((g) => {
+                const items = g.items.filter((i) => matches.includes(i));
+                if (!items.length) return null;
+                return (
+                  <div key={g.label}>
+                    <div className="px-4 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{g.label}</div>
+                    <div className="overflow-hidden rounded-[18px] bg-panel">
+                      {items.map((s) => (
+                        <button
+                          key={s.id}
+                          type="button"
+                          onClick={() => go(s.id)}
+                          className="flex min-h-[60px] w-full items-center gap-3 border-t border-white/[0.06] px-4 py-2.5 text-left first:border-t-0 active:bg-white/[0.05]"
+                        >
+                          <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-profit/12 text-profit">
+                            <s.icon className="h-[18px] w-[18px]" />
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-[15px] font-medium text-ivory">{s.label}</span>
+                            <span className="block truncate text-xs text-muted-foreground">{s.hint}</span>
+                          </span>
+                          <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
           <div className="hidden lg:block">
             {GROUPS.map((g) => {
               const items = g.items.filter((i) => matches.includes(i));
@@ -169,8 +198,15 @@ function Settings() {
           {q && !matches.length && <p className="px-3 text-sm text-muted-foreground">No setting matches “{query}”.</p>}
         </nav>
 
-        <main className="min-w-0 flex-1 space-y-4" aria-labelledby="settings-title">
-          <h2 id="settings-title" className="text-xl font-bold text-ivory">
+        <main className={cn("min-w-0 flex-1 space-y-4", !chosen && "hidden lg:block")} aria-labelledby="settings-title">
+          <button
+            type="button"
+            onClick={back}
+            className="-ml-2 -mt-1 inline-flex min-h-11 items-center gap-1 rounded-xl px-2 text-[15px] font-medium text-profit lg:hidden"
+          >
+            <ChevronLeft className="h-5 w-5" /> Settings
+          </button>
+          <h2 id="settings-title" className="text-2xl font-bold text-ivory lg:text-xl">
             {current.label}
           </h2>
           {section === "profile" && <ProfileSection />}
@@ -498,45 +534,39 @@ function RiskSection() {
             />
           </Row>
           {prefs.per_account_limits && (
-            <div className="mt-3 overflow-x-auto rounded-xl bg-black/20 p-3">
+            <div className="mt-3 rounded-xl bg-black/20 p-3">
               {!state!.brokers.length ? (
                 <p className="text-sm text-muted-foreground">Connect a broker account first.</p>
               ) : (
-                <table className="w-full min-w-[440px] text-sm">
-                  <thead>
-                    <tr className="text-left text-xs text-muted-foreground">
-                      <th className="pb-2 font-medium">Account</th>
-                      <th className="pb-2 font-medium">Daily loss ($)</th>
-                      <th className="pb-2 font-medium">Max drawdown (%)</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {state!.brokers.map((b) => (
-                      <tr key={b.id} className="border-t border-white/[0.06]">
-                        <td className="py-2 pr-3">
-                          <div className="font-medium text-ivory">{b.label}</div>
-                          <div className="text-xs text-muted-foreground">
-                            {b.is_demo ? "Demo" : "Real"} · {brokerKindName(b.kind)} · {money(b.equity, b.currency || "USD")}
-                          </div>
-                        </td>
+                <ul className="divide-y divide-white/[0.06]">
+                  {state!.brokers.map((b) => (
+                    <li key={b.id} className="grid gap-2 py-3 first:pt-0 sm:grid-cols-[minmax(0,1fr)_9rem_9rem] sm:items-center sm:gap-3">
+                      <div className="min-w-0">
+                        <div className="truncate font-medium text-ivory">{b.label}</div>
+                        <div className="truncate text-xs text-muted-foreground">
+                          {b.is_demo ? "Demo" : "Real"} · {brokerKindName(b.kind)} · {money(b.equity, b.currency || "USD")}
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2 sm:contents">
                         {(["daily_loss_limit", "max_drawdown_percent"] as const).map((k) => (
-                          <td key={k} className="py-2 pr-2">
+                          <label key={k} className="grid gap-1">
+                            <span className="text-[11px] text-muted-foreground">{k === "daily_loss_limit" ? "Daily loss ($)" : "Max drawdown (%)"}</span>
                             <Input
                               type="number"
+                              inputMode="decimal"
                               step="any"
                               min={0}
-                              aria-label={`${b.label} ${k === "daily_loss_limit" ? "daily loss" : "drawdown"}`}
                               value={ownText[b.id]?.[k] ?? ""}
                               placeholder={String(form[k])}
                               onChange={(e) => setAcct(b.id, k, e.target.value)}
-                              className="h-10 w-28 bg-black/30 text-right font-mono placeholder:opacity-40"
+                              className="h-11 bg-black/30 text-right font-mono placeholder:opacity-40"
                             />
-                          </td>
+                          </label>
                         ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
               )}
               <p className="mt-2 text-xs text-muted-foreground">Empty = uses the limit above. 0 = no limit for that account.</p>
             </div>

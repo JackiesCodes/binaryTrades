@@ -516,7 +516,7 @@ export function MarketsView() {
           </button>
         </div>
 
-        <div role="radiogroup" aria-label="Timeframe" className="scrollbar-none hidden gap-1 overflow-x-auto sm:flex xl:hidden min-[1720px]:flex">
+        <div role="radiogroup" aria-label="Timeframe" className="hidden flex-wrap gap-1 sm:flex xl:hidden min-[1720px]:flex">
           {TIMEFRAMES.map((t, i) => {
             const on = prefs?.tf === t.id;
             return (
@@ -541,7 +541,7 @@ export function MarketsView() {
       </div>
 
       {/* Toolbar: chart type and indicators */}
-      <div className="scrollbar-none flex items-center gap-2 overflow-x-auto border-b border-[var(--mk-border)] bg-[var(--mk-panel)] px-3 py-1.5 xl:contents">
+      <div className="flex flex-wrap items-center gap-2 border-b border-[var(--mk-border)] bg-[var(--mk-panel)] px-3 py-1.5 xl:contents">
         {/* Phones, and the one-row layout: timeframe and chart style as compact dropdowns. */}
         <label className="shrink-0 sm:hidden xl:block min-[1720px]:hidden">
           <span className="sr-only">Timeframe</span>
