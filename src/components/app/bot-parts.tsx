@@ -107,7 +107,25 @@ export function useBotActions(bot: Bot) {
     return run(() => api(`/api/bots/${bot.id}`, "DELETE"), "Bot deleted");
   };
 
-  return { busy, broker, patch, signal, remove };
+  /** Pause this bot and close its open trades (other bots keep trading). */
+  const stop = async () => {
+    const open = state?.open_trades.filter((t) => t.bot_id === bot.id).length ?? 0;
+    const ok = await confirm({
+      title: `Stop "${bot.name}"?`,
+      description: open
+        ? `It pauses and its ${open} open trade${open === 1 ? "" : "s"} close${open === 1 ? "s" : ""} now${broker && !broker.is_demo ? " (real money)" : ""}. Your other bots keep trading.`
+        : "It pauses. It has no open trades. Your other bots keep trading.",
+      confirmLabel: open ? "Stop and close trades" : "Stop bot",
+      danger: true,
+    });
+    if (!ok) return false;
+    return run(async () => {
+      const r = await api<{ closed: number; failed: number }>(`/api/bots/${bot.id}/stop`, "POST");
+      if (r.failed) throw new Error(`Bot paused, but ${r.failed} trade(s) couldn't be closed — see Alerts & Logs`);
+    }, open ? "Bot stopped and its trades closed" : "Bot stopped");
+  };
+
+  return { busy, broker, patch, signal, remove, stop };
 }
 
 // ---------------------------------------------------------------------------

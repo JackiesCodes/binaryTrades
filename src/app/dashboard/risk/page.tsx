@@ -1,11 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { Octagon, Settings2, ShieldCheck } from "lucide-react";
+import { Settings2, ShieldCheck } from "lucide-react";
 
 import { useDashboard } from "@/components/app/dashboard-context";
-import { useKillSwitch } from "@/components/app/kill-switch";
-import { AsideTitle, KV, Strip, Switcher, Workspace } from "@/components/app/workspace";
+import { AsideTitle, KV, Strip, Workspace } from "@/components/app/workspace";
 import { PageSkeleton, Panel } from "@/components/app/widgets";
 import { Button } from "@/components/ui/button";
 import { money } from "@/lib/client";
@@ -68,7 +67,7 @@ export default function RiskPage() {
       }
       aside={
         <>
-          <KillSwitchAside running={running} open={openTrades.length} atRisk={atRisk} unrealised={unrealised} />
+          <ExposureAside running={running} open={openTrades.length} atRisk={atRisk} unrealised={unrealised} />
           <div className="h-px bg-white/[0.06]" />
           <p className="text-xs text-muted-foreground">
             {prefs.per_account_limits
@@ -120,24 +119,10 @@ export default function RiskPage() {
   );
 }
 
-function KillSwitchAside({ running, open, atRisk, unrealised }: { running: number; open: number; atRisk: number; unrealised: number }) {
-  const kill = useKillSwitch();
+function ExposureAside({ running, open, atRisk, unrealised }: { running: number; open: number; atRisk: number; unrealised: number }) {
   return (
     <>
-      <AsideTitle icon={Octagon}>Kill switch</AsideTitle>
-      <Switcher
-        value={kill.on ? "on" : "off"}
-        onChange={(v) => (v === "on") !== kill.on && kill.toggle()}
-        options={[
-          { value: "off", label: "Off" },
-          { value: "on", label: "On", tone: "loss" },
-        ]}
-      />
-      <p className="rounded-[14px] bg-black/25 p-3 text-sm text-muted-foreground">
-        {kill.on
-          ? "No new trades will be placed. Releasing it does not restart bots — start each one again from Bots."
-          : "Emergency stop: pauses every bot and closes every open position on all your accounts, including other EAs on your MT5 accounts."}
-      </p>
+      <AsideTitle icon={ShieldCheck}>Right now</AsideTitle>
       <KV
         rows={[
           ["Running bots", String(running)],
@@ -146,9 +131,7 @@ function KillSwitchAside({ running, open, atRisk, unrealised }: { running: numbe
           ["Unrealised P&L", money(unrealised, "USD", true), unrealised > 0 ? "text-profit" : unrealised < 0 ? "text-loss" : undefined],
         ]}
       />
-      <Button variant={kill.on ? "outline" : "destructive"} onClick={kill.toggle} disabled={kill.busy || !kill.ready} className="h-12 w-full text-[15px] font-bold">
-        <Octagon /> {kill.on ? "Release kill switch" : "Stop everything"}
-      </Button>
+      <p className="text-xs text-muted-foreground">To stop one bot and close its trades, use Stop on that bot. The kill switch for everything is in Settings → Risk Guard.</p>
     </>
   );
 }

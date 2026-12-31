@@ -3,11 +3,10 @@
 import Link from "next/link";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Bot as BotIcon, ExternalLink, Pause, Play, Trash2 } from "lucide-react";
+import { Bot as BotIcon, ExternalLink, Octagon, Pause, Play, Trash2 } from "lucide-react";
 
 import { BotForm, botKind, botStats, riskLabel, useBotActions } from "@/components/app/bot-parts";
 import { useDashboard } from "@/components/app/dashboard-context";
-import { KillSwitchButton } from "@/components/app/kill-switch";
 import { EmptyState, PageSkeleton } from "@/components/app/widgets";
 import { AsideTitle, IconTile, Spark, Strip, Switcher, Workspace, cumulative } from "@/components/app/workspace";
 import { Button } from "@/components/ui/button";
@@ -68,12 +67,11 @@ function BotsPageInner() {
       }
       aside={
         <div ref={formRef} className="flex scroll-mt-24 flex-col gap-3.5">
-          {all.length > 0 && <KillSwitchButton className="w-full" variantOff="ghost" />}
           <AsideTitle>New bot</AsideTitle>
           {state.brokers.length ? (
             <>
               <p className="text-xs text-muted-foreground">
-                It trades on the account you choose (demo money or real money) and starts paused.
+                It trades on the account you choose (demo money or real money).
               </p>
               <BotForm key={formKey} brokers={state.brokers} onDone={() => setFormKey((k) => k + 1)} />
             </>
@@ -114,7 +112,7 @@ function BotsPageInner() {
 
 function BotRow({ bot }: { bot: Bot }) {
   const { state } = useDashboard();
-  const { busy, broker, patch, remove } = useBotActions(bot);
+  const { busy, broker, patch, remove, stop } = useBotActions(bot);
   if (!state) return null;
   const s = botStats(bot, state.open_trades, state.closed_trades);
   const kind = botKind(bot);
@@ -176,6 +174,18 @@ function BotRow({ bot }: { bot: Bot }) {
           {runningNow ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
           <span className="text-xs md:hidden">{runningNow ? "Pause" : "Start"}</span>
         </button>
+        {(runningNow || s.open.length > 0) && (
+          <button
+            onClick={() => void stop()}
+            disabled={busy}
+            className="flex items-center gap-1.5 rounded-lg p-1.5 text-loss/80 max-lg:min-h-10 max-lg:px-3 hover:bg-loss/10 hover:text-loss disabled:opacity-40"
+            aria-label={`Stop ${bot.name} and close its trades`}
+            title="Stop this bot (pause and close its trades)"
+          >
+            <Octagon className="h-4 w-4" />
+            <span className="text-xs md:hidden">Stop</span>
+          </button>
+        )}
         <Link
           href={`/dashboard/bots/${bot.id}`}
           className="flex items-center gap-1.5 rounded-lg p-1.5 max-lg:min-h-10 max-lg:px-3 hover:bg-white/[0.06] hover:text-ivory"

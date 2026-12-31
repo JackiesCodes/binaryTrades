@@ -285,9 +285,9 @@ function TopBar() {
       {kill.on && (
         <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 bg-loss/10 px-4 py-2 text-center text-xs font-medium text-loss sm:text-sm">
           <span>Kill switch is ON — no new trades will be placed.</span>
-          <button onClick={kill.toggle} disabled={kill.busy} className="font-semibold underline">
-            Release
-          </button>
+          <Link href="/dashboard/settings?s=risk" className="font-semibold underline">
+            Release in Settings
+          </Link>
         </div>
       )}
     </header>

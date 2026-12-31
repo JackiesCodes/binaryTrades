@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ArrowLeft, Trash2 } from "lucide-react";
+import { ArrowLeft, Octagon, Trash2 } from "lucide-react";
 
 import { MultiplierField, RiskField, WebhookSetup, botKind, botStats, describeCheck, riskBody, riskError, riskLabel, riskValueOf, useBotActions, type RiskValue } from "@/components/app/bot-parts";
 import { BotPerformance } from "@/components/app/bot-performance";
@@ -48,7 +48,7 @@ export default function BotPage() {
 function BotView({ bot }: { bot: Bot }) {
   const { state } = useDashboard();
   const router = useRouter();
-  const { busy, broker, patch, signal, remove } = useBotActions(bot);
+  const { busy, broker, patch, signal, remove, stop } = useBotActions(bot);
   const [range, setRange] = useState<Range>("7D");
   const [list, setList] = useState<"open" | "closed">("open");
   const challengeOn = Boolean(bot.challenge && !bot.challenge.ended_at);
@@ -150,6 +150,16 @@ function BotView({ bot }: { bot: Bot }) {
             ]}
           />
           {!runningNow && bot.paused_reason && <p className="-mt-1 text-xs text-amber-300">{bot.paused_reason}</p>}
+          {(runningNow || s.open.length > 0) && (
+            <Button
+              variant="outline"
+              onClick={() => void stop()}
+              disabled={busy}
+              className="h-11 w-full border-loss/45 font-bold text-loss hover:bg-loss/10 hover:text-loss"
+            >
+              <Octagon /> {s.open.length ? `Stop this bot · close ${s.open.length} trade${s.open.length === 1 ? "" : "s"}` : "Stop this bot"}
+            </Button>
+          )}
           {check && (
             <p
               className={cn(

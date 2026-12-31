@@ -704,3 +704,24 @@ describe("price alerts that trade (demo only)", () => {
     expect(await alertTrade("someone-else", { id: "a-6", trade: { bot_id: paused.id, action: "buy" } })).toBe("Not placed: the bot no longer exists");
   });
 });
+
+describe("stop one bot", () => {
+  it("pauses that bot and closes only its trades; other bots keep trading", async () => {
+    const { stopBot } = await import("@/lib/trading/engine");
+    const demo = await derivAccount("stop-one", true, 1000);
+    const a = makeBot({ broker_account_id: demo.id, name: "A" });
+    const b = makeBot({ broker_account_id: demo.id, name: "B", magic: 770002 });
+    await updateSettings(U, { max_trades_per_bot: 1, max_open_trades: 8 });
+    await getStore().bots.insert(a);
+    await getStore().bots.insert(b);
+    expect((await processSignal({ bot: a, source: "tradingview", action: "buy", price: 1.1, sl: 1.09 })).status).toBe("accepted");
+    expect((await processSignal({ bot: b, source: "tradingview", action: "buy", price: 1.1, sl: 1.09 })).status).toBe("accepted");
+
+    expect(await stopBot((await getStore().bots.get(a.id))!)).toEqual({ closed: 1, failed: 0 });
+    expect((await getStore().bots.get(a.id))!).toMatchObject({ status: "paused", paused_reason: "Stopped by you" });
+    expect(await activeTrades(U, { bot_id: a.id })).toHaveLength(0);
+    expect((await getStore().bots.get(b.id))!.status).toBe("running");
+    expect(await activeTrades(U, { bot_id: b.id })).toHaveLength(1);
+    expect((await getSettings(U)).kill_switch).toBe(false);
+  });
+});

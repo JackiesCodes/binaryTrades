@@ -490,6 +490,31 @@ export async function closeTrade(trade: Trade, reason: string): Promise<Trade> {
   return (await store.trades.update(trade.id, { close_reason: reason }))!;
 }
 
+/**
+ * "Stop this bot": pause one bot and close the trades it has open. Other bots keep trading.
+ * Returns how many trades were closed (or sent to close) and how many couldn't be.
+ */
+export async function stopBot(bot: Bot, reason = "Stopped by you"): Promise<{ closed: number; failed: number }> {
+  const userId = bot.user_id;
+  await forUser(userId).bots.update(bot.id, { status: "paused", paused_reason: reason });
+  let closed = 0;
+  let failed = 0;
+  for (const trade of await activeTrades(userId, { bot_id: bot.id })) {
+    try {
+      await closeTrade(trade, reason);
+      closed++;
+    } catch (error) {
+      failed++;
+      await log("error", `Could not close ${trade.symbol}: ${(error as Error).message}`, { user_id: userId, bot_id: bot.id });
+    }
+  }
+  await log("warn", `${bot.name} stopped: paused${closed ? `, ${closed} trade(s) closed` : ""}${failed ? `, ${failed} couldn't be closed` : ""}`, {
+    user_id: userId,
+    bot_id: bot.id,
+  });
+  return { closed, failed };
+}
+
 export async function setKillSwitch(userId: string, on: boolean, reason = "Kill switch pressed"): Promise<void> {
   const store = forUser(userId);
   await updateSettings(userId, { kill_switch: on });
