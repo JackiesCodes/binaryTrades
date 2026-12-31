@@ -319,9 +319,9 @@ export function AccountPicker({ onPicked }: { onPicked?: () => void }) {
   const groups = (["real", "demo"] as const).map((book) => ({ book, list: state.brokers.filter((b) => (b.is_demo ? "demo" : "real") === book) })).filter((g) => g.list.length);
   const row = "flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-white/[0.06]";
   return (
-    <div className="grid gap-2" role="listbox" aria-label="Accounts">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-2" role="listbox" aria-label="Accounts">
       {groups.map(({ book, list }) => (
-        <div key={book} className="grid gap-0.5">
+        <div key={book} className="grid grid-cols-[minmax(0,1fr)] gap-0.5">
           <button
             type="button"
             role="option"
@@ -352,7 +352,7 @@ export function AccountPicker({ onPicked }: { onPicked?: () => void }) {
                   {b.login ? ` · ${b.login}` : ""}
                 </span>
               </span>
-              <span className="font-mono text-xs tabular-nums text-muted-foreground">{money(b.equity, b.currency)}</span>
+              <span className="shrink-0 font-mono text-xs tabular-nums text-muted-foreground">{money(b.equity, b.currency)}</span>
             </button>
           ))}
         </div>
@@ -704,7 +704,7 @@ function TabBar() {
               <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between px-3 text-sm font-semibold text-ivory">
                 Showing: <AccountName /> <ChevronDown className="h-4 w-4 text-muted-foreground transition-transform" />
               </summary>
-              <div className="max-h-[45vh] overflow-y-auto pt-1">
+              <div className="max-h-[45vh] overflow-y-auto overflow-x-hidden pt-1">
                 <AccountPicker onPicked={() => setMoreOpen(false)} />
               </div>
             </details>
