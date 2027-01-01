@@ -6,7 +6,7 @@ import { Download, FlaskConical, PlugZap, RefreshCw, Trash2, Wallet } from "luci
 
 import { useDashboard } from "@/components/app/dashboard-context";
 import { useFeedback } from "@/components/app/feedback";
-import { BrokerStatusBadge, CopyRow, EmptyState, Field, PageSkeleton, Panel } from "@/components/app/widgets";
+import { AccountName, BrokerStatusBadge, CopyRow, EmptyState, Field, PageSkeleton, Panel } from "@/components/app/widgets";
 import { AsideTitle, FieldBox, IconTile, KV, Strip, Switcher, Workspace } from "@/components/app/workspace";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -128,16 +128,15 @@ function BrokerRow({ broker, onReconnect }: { broker: PublicBroker; onReconnect:
     <article className="grid gap-3 rounded-[18px] bg-panel p-4 md:grid-cols-[minmax(0,1fr)_auto_auto] md:items-center md:gap-5">
       <div className="min-w-0">
         <div className="flex items-center gap-3">
-          <IconTile icon={Wallet} tone={broker.is_demo ? "profit" : "gold"} />
+          <IconTile icon={Wallet} tone={broker.is_demo ? "muted" : "profit"} />
           <div className="min-w-0">
             <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
-              <span className="truncate font-bold text-ivory">{broker.label}</span>
+              <AccountName broker={broker} className="truncate font-bold" />
               <BrokerStatusBadge broker={broker} />
             </div>
             <div className="truncate text-xs text-muted-foreground">
               {KIND_LINE[broker.kind] ?? brokerKindName(broker.kind)}
-              {broker.login ? ` · ${broker.login}${broker.server ? ` · ${broker.server}` : ""}` : ""} ·{" "}
-              <span className={broker.is_demo ? undefined : "font-semibold text-gold"}>{broker.is_demo ? "DEMO" : "REAL"}</span>
+              {broker.login ? ` · ${broker.login}${broker.server ? ` · ${broker.server}` : ""}` : ""}
             </div>
           </div>
         </div>

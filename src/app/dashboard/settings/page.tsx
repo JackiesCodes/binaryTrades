@@ -34,7 +34,7 @@ import { useDashboard } from "@/components/app/dashboard-context";
 import { useFeedback } from "@/components/app/feedback";
 import { useKillSwitch } from "@/components/app/kill-switch";
 import { NotificationsPanel } from "@/components/app/notifications-panel";
-import { PageSkeleton, Panel, selectClass } from "@/components/app/widgets";
+import { AccountName, PageSkeleton, Panel, selectClass } from "@/components/app/widgets";
 import { ThemeSwitcher } from "@/components/theme";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -542,9 +542,9 @@ function RiskSection() {
                   {state!.brokers.map((b) => (
                     <li key={b.id} className="grid gap-2 py-3 first:pt-0 sm:grid-cols-[minmax(0,1fr)_9rem_9rem] sm:items-center sm:gap-3">
                       <div className="min-w-0">
-                        <div className="truncate font-medium text-ivory">{b.label}</div>
+                        <AccountName broker={b} className="block truncate font-medium" />
                         <div className="truncate text-xs text-muted-foreground">
-                          {b.is_demo ? "Demo" : "Real"} · {brokerKindName(b.kind)} · {money(b.equity, b.currency || "USD")}
+                          {brokerKindName(b.kind)} · {money(b.equity, b.currency || "USD")}
                         </div>
                       </div>
                       <div className="grid grid-cols-2 gap-2 sm:contents">
@@ -666,10 +666,7 @@ function BrokersSection() {
             key={b.id}
             icon={PlugZap}
             title={
-              <span className="flex flex-wrap items-center gap-2">
-                {b.label}
-                <Badge variant={b.is_demo ? "muted" : "default"}>{b.is_demo ? "Demo" : "Real"}</Badge>
-              </span>
+              <AccountName broker={b} />
             }
             about={`${brokerKindName(b.kind)} · ${money(b.equity, b.currency || "USD")} · ${b.status === "connected" ? `updated ${timeAgo(b.last_sync_at)}` : b.status === "waiting" ? "waiting to connect" : "not answering"}`}
           >

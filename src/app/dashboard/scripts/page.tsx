@@ -11,7 +11,7 @@ import { EquityChart } from "@/components/app/equity-chart";
 import { TrailField } from "@/components/app/trail-field";
 import { tidyCode } from "@/lib/strategies/tidy-code";
 import { MultiplierField, RiskField, riskBody, riskError, riskValueOf, useBotActions, type RiskValue } from "@/components/app/bot-parts";
-import { AccountKindBadge, EmptyState, Field, MetricsGrid, PageSkeleton, Panel, selectClass } from "@/components/app/widgets";
+import { AccountName, EmptyState, Field, MetricsGrid, PageSkeleton, Panel, selectClass } from "@/components/app/widgets";
 import { AsideTitle, FieldBox, KV, Strip, Switcher, Workspace } from "@/components/app/workspace";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -678,7 +678,6 @@ function DeployPanel({
           <Field label="Account" className="col-span-2">
             <div className="flex items-center gap-2">
               <AccountSelect brokers={brokers} value={brokerId} onChange={onBrokerId} />
-              <AccountKindBadge broker={broker} />
             </div>
           </Field>
           <Field label="Market" className="col-span-2" hint={marketHint}>
@@ -790,7 +789,7 @@ function ScriptBotRow({ bot, broker, active }: { bot: Bot; broker: PublicBroker 
         <div className="truncate text-sm font-medium text-ivory">{bot.name}</div>
         <div className="truncate text-xs text-muted-foreground">
           {bot.symbol} · {timeframeLabel(bot.timeframe)} ·{" "}
-          <span className={broker && !broker.is_demo ? "font-semibold text-gold" : undefined}>{broker ? (broker.is_demo ? "Demo" : "Real") : "No account"}</span> ·{" "}
+          <AccountName broker={broker} /> ·{" "}
           <span className={bot.status === "running" ? "text-profit" : "text-gold"}>{bot.status === "running" ? "Running" : "Paused"}</span>
         </div>
       </div>

@@ -6,6 +6,7 @@ import { ExternalLink, LineChart, X } from "lucide-react";
 
 import { useDashboard } from "@/components/app/dashboard-context";
 import { useFeedback } from "@/components/app/feedback";
+import { bookClass, bookTitle } from "@/components/app/widgets";
 import { api, money, price } from "@/lib/client";
 import type { Trade } from "@/lib/trading/types";
 import { cn } from "@/lib/utils";
@@ -307,7 +308,11 @@ export function PositionCard({ trade: t, onChart }: { trade: Trade; onChart?: (t
           <span className="truncate font-bold text-ivory">{bot?.name ?? (t.external ? "Other EA / manual" : t.symbol)}</span>
           <span className="text-muted-foreground">· {t.symbol}</span>
           <span className={cn("max-w-full truncate rounded-full px-2 py-0.5 text-[11px] font-medium", status.cls)}>{status.label}</span>
-          {t.book === "real" && <span className="rounded-md bg-gold/15 px-1.5 py-0.5 text-[10px] font-semibold text-gold">REAL</span>}
+          {broker && (
+            <span className={cn("max-w-full truncate text-xs", bookClass(t.book === "demo"))} title={bookTitle(t.book === "demo")}>
+              {broker.label}
+            </span>
+          )}
         </div>
         <dl className="mt-2 grid grid-cols-4 gap-x-4 text-xs sm:w-fit sm:gap-x-6">
           {[

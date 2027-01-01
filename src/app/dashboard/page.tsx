@@ -7,7 +7,7 @@ import { AlertTriangle, ArrowLeft, Check, Plus, ShieldCheck, Wallet } from "luci
 import { useDashboard } from "@/components/app/dashboard-context";
 import { CHART_RANGES, EquityChart, inRange, type ChartRange } from "@/components/app/equity-chart";
 import { TradeDialog } from "@/components/app/trade-chart";
-import { EmptyState, PageSkeleton, Panel } from "@/components/app/widgets";
+import { AccountName, EmptyState, PageSkeleton, Panel } from "@/components/app/widgets";
 import { AsideTitle, KV, PositionCard, RangePills, Strip, Switcher, Workspace } from "@/components/app/workspace";
 import { api, brokerKindName, money, pct, pnlClass } from "@/lib/client";
 import { inScope, totalsByCurrency, tradeStats } from "@/lib/scope";
@@ -85,8 +85,8 @@ export default function OverviewPage() {
         focused ? (
           <Strip
             icon={Wallet}
-            title={focused.label}
-            sub={`${brokerKindName(focused.kind)}${focused.login ? ` · ${focused.login}` : ""} · ${focused.is_demo ? "demo" : "real money"} · ${focused.currency}`}
+            title={<AccountName broker={focused} />}
+            sub={`${brokerKindName(focused.kind)}${focused.login ? ` · ${focused.login}` : ""} · ${focused.currency}`}
             stats={[
               { label: "Equity", value: money(focused.equity, focused.currency), className: "col-span-2 sm:col-span-1" },
               { label: "Balance", value: money(focused.balance, focused.currency) },
@@ -253,7 +253,7 @@ function AccountCards({ accounts, onPick }: { accounts: PublicBroker[]; onPick: 
           >
             <div className="flex items-center gap-2">
               <span className={cn("h-2 w-2 shrink-0 rounded-full", b.status === "connected" ? "bg-profit" : "bg-amber-300")} aria-label={b.status} />
-              <span className="min-w-0 flex-1 truncate text-sm font-semibold text-ivory">{b.label}</span>
+              <AccountName broker={b} className="min-w-0 flex-1 truncate text-sm font-semibold" />
               <span className="hidden rounded-md bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground sm:inline">{brokerKindName(b.kind)}</span>
             </div>
             <div className="mt-2 truncate font-mono text-base tabular-nums text-ivory sm:text-lg">{money(b.equity, b.currency)}</div>

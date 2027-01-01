@@ -7,7 +7,7 @@ import { Bot as BotIcon, ExternalLink, Octagon, Pause, Play, Trash2 } from "luci
 
 import { BotForm, botKind, botStats, riskLabel, useBotActions } from "@/components/app/bot-parts";
 import { useDashboard } from "@/components/app/dashboard-context";
-import { EmptyState, PageSkeleton } from "@/components/app/widgets";
+import { AccountName, EmptyState, PageSkeleton } from "@/components/app/widgets";
 import { AsideTitle, IconTile, Spark, Strip, Switcher, Workspace, cumulative } from "@/components/app/workspace";
 import { Button } from "@/components/ui/button";
 import { money, pnlClass } from "@/lib/client";
@@ -134,10 +134,9 @@ function BotRow({ bot }: { bot: Bot }) {
               >
                 {runningNow ? "Running" : bot.paused_reason ? `Paused · ${bot.paused_reason}` : "Paused"}
               </span>
-              {broker && !broker.is_demo && <span className="rounded-md bg-gold/15 px-1.5 py-0.5 text-[10px] font-semibold text-gold">REAL</span>}
             </div>
             <div className="truncate text-xs text-muted-foreground">
-              {kind.label} · {broker?.label ?? "no account"}
+              {kind.label} · <AccountName broker={broker} />
             </div>
           </div>
         </div>

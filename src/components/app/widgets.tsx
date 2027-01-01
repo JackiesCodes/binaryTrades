@@ -212,19 +212,24 @@ export function BotStatusBadge({ bot }: { bot: Bot }) {
   );
 }
 
-/** REAL (gold) or DEMO, straight from the broker account. */
-export function AccountKindBadge({ broker, className }: { broker: Pick<PublicBroker, "is_demo"> | null | undefined; className?: string }) {
-  if (!broker) return <Badge variant="warning" className={className}>NO ACCOUNT</Badge>;
-  return broker.is_demo ? (
-    <Badge variant="default" className={className}>DEMO</Badge>
-  ) : (
-    <Badge variant="gold" className={className}>REAL</Badge>
-  );
+/**
+ * Real or demo without a REAL / DEMO tag: account names show real money in the site's green and demo in grey,
+ * everywhere (top bar, lists, pages). Pair with bookTitle for a hover hint and screen readers.
+ */
+export function bookClass(isDemo: boolean | null | undefined): string {
+  return isDemo ? "text-muted-foreground" : "font-semibold text-profit";
 }
+export const bookTitle = (isDemo: boolean | null | undefined) => (isDemo ? "Demo account" : "Real-money account");
 
-/** REAL / DEMO as recorded on the trade (the account's kind when it was opened). */
-export function TradeKindBadge({ trade, className }: { trade: Pick<Trade, "book">; className?: string }) {
-  return <AccountKindBadge broker={{ is_demo: trade.book === "demo" }} className={className} />;
+/** An account's name in its real / demo colour. */
+export function AccountName({ broker, className }: { broker: Pick<PublicBroker, "is_demo" | "label"> | null | undefined; className?: string }) {
+  if (!broker) return <span className={cn("text-amber-300", className)}>No account</span>;
+  return (
+    <span className={cn(bookClass(broker.is_demo), className)} title={bookTitle(broker.is_demo)}>
+      {broker.label}
+      <span className="sr-only"> ({broker.is_demo ? "demo" : "real money"})</span>
+    </span>
+  );
 }
 
 export function BrokerStatusBadge({ broker }: { broker: PublicBroker }) {
@@ -307,10 +312,9 @@ export function PositionsTable({
                   >
                     {t.side.toUpperCase()}
                   </span>
-                  {showBook && <TradeKindBadge trade={t} />}
                 </div>
                 <div className="mt-0.5 truncate text-xs text-muted-foreground">
-                  {botLabel(t)} · {account(t)}
+                  {botLabel(t)} · <span className={cn(showBook && bookClass(t.book === "demo"))} title={showBook ? bookTitle(t.book === "demo") : undefined}>{account(t)}</span>
                 </div>
               </div>
               <div className={cn("text-right font-mono text-base font-semibold tabular-nums", pnlClass(t.pnl))}>
@@ -379,9 +383,8 @@ export function PositionsTable({
                   {price(t.sl)} / {price(t.tp)}
                 </td>
                 <td className="px-2 py-2.5">{bot?.name ?? (t.external ? <span className="text-muted-foreground">Other EA / manual{t.magic ? ` #${t.magic}` : ""}</span> : "—")}</td>
-                <td className="px-2 py-2.5 text-muted-foreground">
+                <td className={cn("px-2 py-2.5 text-muted-foreground", showBook && bookClass(t.book === "demo"))} title={showBook ? bookTitle(t.book === "demo") : undefined}>
                   {broker?.label ?? "—"}
-                  {showBook && <TradeKindBadge trade={t} className="ml-2" />}
                 </td>
                 <td className={cn("px-2 py-2.5 text-right font-mono", pnlClass(t.pnl))}>{money(t.pnl, broker?.currency, true)}</td>
                 <td className="whitespace-nowrap px-2 py-2.5 text-right">
