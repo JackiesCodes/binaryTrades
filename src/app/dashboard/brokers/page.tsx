@@ -2,7 +2,7 @@
 
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Download, FlaskConical, PlugZap, RefreshCw, Trash2, Wallet } from "lucide-react";
+import { Check, Download, FlaskConical, Pencil, PlugZap, RefreshCw, Trash2, Wallet, X } from "lucide-react";
 
 import { BrokerSymbolInput } from "@/components/app/broker-symbol";
 import { useDashboard } from "@/components/app/dashboard-context";
@@ -97,6 +97,74 @@ function BrokersPageInner() {
   );
 }
 
+/** The account's name, with a pencil to rename it in place. */
+function AccountLabel({ broker }: { broker: PublicBroker }) {
+  const { refresh } = useDashboard();
+  const { toast } = useFeedback();
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState(broker.label);
+  const [busy, setBusy] = useState(false);
+  const save = async () => {
+    const label = name.trim();
+    if (!label || label === broker.label) return setEditing(false);
+    setBusy(true);
+    try {
+      await api(`/api/brokers/${broker.id}`, "PATCH", { label });
+      await refresh();
+      setEditing(false);
+      toast("Account renamed", "success");
+    } catch (e) {
+      toast((e as Error).message, "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!editing) {
+    return (
+      <span className="inline-flex min-w-0 items-center gap-1">
+        <AccountName broker={broker} className="truncate font-bold" />
+        <button
+          type="button"
+          onClick={() => {
+            setName(broker.label);
+            setEditing(true);
+          }}
+          aria-label={`Rename ${broker.label}`}
+          title="Rename"
+          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-white/[0.06] hover:text-ivory"
+        >
+          <Pencil className="h-3.5 w-3.5" />
+        </button>
+      </span>
+    );
+  }
+  return (
+    <form
+      className="flex items-center gap-1"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void save();
+      }}
+    >
+      <Input
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        onKeyDown={(e) => e.key === "Escape" && setEditing(false)}
+        maxLength={40}
+        autoFocus
+        aria-label="Account name"
+        className="h-9 w-48 font-bold"
+      />
+      <button type="submit" disabled={busy || !name.trim()} aria-label="Save name" className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-profit hover:bg-white/[0.06]">
+        <Check className="h-4 w-4" />
+      </button>
+      <button type="button" onClick={() => setEditing(false)} aria-label="Cancel" className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-white/[0.06]">
+        <X className="h-4 w-4" />
+      </button>
+    </form>
+  );
+}
+
 function BrokerRow({ broker, onReconnect }: { broker: PublicBroker; onReconnect: () => void }) {
   const { refresh } = useDashboard();
   const { confirm, toast } = useFeedback();
@@ -133,7 +201,7 @@ function BrokerRow({ broker, onReconnect }: { broker: PublicBroker; onReconnect:
           <IconTile icon={Wallet} tone={broker.is_demo ? "muted" : "profit"} />
           <div className="min-w-0">
             <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
-              <AccountName broker={broker} className="truncate font-bold" />
+              <AccountLabel broker={broker} />
               <BrokerStatusBadge broker={broker} />
             </div>
             <div className="truncate text-xs text-muted-foreground">

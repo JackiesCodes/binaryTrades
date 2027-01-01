@@ -1,5 +1,6 @@
 import "server-only";
 
+import { accountName, isOldAutoName } from "@/lib/trading/account-names";
 import { ADAPTERS, isApiBrokerKind, type ApiCredentials, type BrokerAdapter } from "@/lib/brokers/api";
 import { derivCandles, derivClose, derivMultipliers, derivOpen, derivSnapshot, type Candle, type DerivCredentials } from "@/lib/brokers/deriv";
 import { checkPriceAlerts, fetchRecentCandles } from "@/lib/markets/server-alerts";
@@ -1250,6 +1251,24 @@ async function recordCheck(bot: Bot, verdict: string): Promise<void> {
   }
 }
 
+/**
+ * Accounts still carrying the long names binaryTrades used to give them ("MetaTrader 5 (MetaRPC) Demo
+ * 492123043") get the broker's short name ("Exness", "Deriv MT5"), once. Names people chose are never touched.
+ */
+export async function tidyAccountNames(userId: string): Promise<void> {
+  const store = forUser(userId);
+  const all = await store.brokers.all({ order: { field: "created_at" } });
+  if (!all.some((b) => isOldAutoName(b.label))) return;
+  for (const b of all) {
+    if (!isOldAutoName(b.label)) continue;
+    const name = accountName(b, all);
+    if (!name || name === b.label) continue;
+    await store.brokers.update(b.id, { label: name });
+    await log("info", `${b.label} is now called ${name}. You can rename it on the Brokers page.`, { user_id: userId });
+    b.label = name;
+  }
+}
+
 export async function tickUser(userId: string): Promise<Record<string, string>> {
   const store = forUser(userId);
   const bots: Record<string, string> = {};
@@ -1260,6 +1279,11 @@ export async function tickUser(userId: string): Promise<Record<string, string>> 
     else if (broker.status === "connected" && broker.last_sync_at && Date.now() - Date.parse(broker.last_sync_at) > 120_000) {
       await store.brokers.update(broker.id, { status: "waiting", error: "MT5 bridge has not checked in for 2 minutes" });
     }
+  }
+  try {
+    await tidyAccountNames(userId);
+  } catch (error) {
+    console.warn(`[engine] account names: ${(error as Error).message}`);
   }
   try {
     await watchUserBrokers(userId, await store.brokers.all());

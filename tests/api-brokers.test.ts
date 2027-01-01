@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import type { BrokerAdapter, BrokerPosition, OpenRequest } from "@/lib/brokers/api";
 import { roundToStep, sizeFromRisk } from "@/lib/brokers/api/sizing";
-import { activeTrades, apiCredentials, botCandles, brokerSymbols, clearCandleCache, deps, encryptCredentials, marketHistory, processSignal, repairBotSymbol, resolveBrokerSymbol, runEngineTick } from "@/lib/trading/engine";
+import { activeTrades, apiCredentials, botCandles, brokerSymbols, clearCandleCache, deps, encryptCredentials, marketHistory, processSignal, repairBotSymbol, resolveBrokerSymbol, runEngineTick, tidyAccountNames } from "@/lib/trading/engine";
 import { getStore, newId, nowIso, resetStore } from "@/lib/trading/store";
 import type { Bot, BrokerAccount } from "@/lib/trading/types";
 
@@ -215,6 +215,30 @@ describe("the broker's own symbol names", () => {
     const a = await account();
     expect(await brokerSymbols(a)).toBeNull();
     expect(await resolveBrokerSymbol(a, "XAUUSD")).toBeNull();
+  });
+});
+
+describe("short account names", () => {
+  it("renames the old automatic names once, oldest first, and leaves chosen names alone", async () => {
+    const mk = async (label: string, server: string, login: string, kind: BrokerAccount["kind"] = "metarpc") => {
+      const a = await account();
+      await getStore().brokers.update(a.id, { label, server, login, kind });
+      return a.id;
+    };
+    const exness = await mk("MetaTrader 5 (MetaRPC) Demo 492123043", "Exness-MT5Trial8", "492123043");
+    const deriv = await mk("MetaTrader 5 (MetaRPC) Demo 203047347", "Deriv-Demo", "203047347");
+    const options = await mk("Deriv Demo DOT92728223", "", "DOT92728223", "deriv");
+    const second = await mk("MetaTrader 5 (MetaRPC) Demo 11117347", "Exness-MT5Trial9", "11117347");
+    const mine = await mk("My gold account", "Exness-MT5Trial8", "55");
+    const unknown = await mk("MetaTrader 5 (MetaRPC) Demo 9", "Demo-Server", "9");
+    await tidyAccountNames(U);
+    const label = async (id: string) => (await getStore().brokers.get(id))!.label;
+    expect(await label(exness)).toBe("Exness");
+    expect(await label(deriv)).toBe("Deriv MT5");
+    expect(await label(options)).toBe("Deriv");
+    expect(await label(second)).toBe("Exness 7347");
+    expect(await label(mine)).toBe("My gold account");
+    expect(await label(unknown)).toBe("MetaTrader 5 (MetaRPC) Demo 9");
   });
 });
 

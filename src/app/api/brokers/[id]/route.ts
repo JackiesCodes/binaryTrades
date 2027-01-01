@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 
 import { withUser } from "@/lib/auth/users";
-import { jsonError } from "@/lib/http";
+import { jsonError, zodError } from "@/lib/http";
 import { deleteMetaApiAccount } from "@/lib/brokers/api/metaapi";
 import { activeTrades, adjustBaseline, apiCredentials, bookOf, isApiBroker, syncApiAccount, syncDerivAccount } from "@/lib/trading/engine";
 import { publicBroker } from "@/lib/trading/state";
@@ -18,6 +19,19 @@ export const POST = withUser<Ctx>(async (user, _request, { params }) => {
   if (!broker) return jsonError(404, "BROKER_NOT_FOUND");
   if (broker.kind === "deriv") await syncDerivAccount(broker);
   else if (isApiBroker(broker)) await syncApiAccount(broker);
+  return NextResponse.json(publicBroker((await store.brokers.get(broker.id))!));
+});
+
+const renameSchema = z.object({ label: z.string().trim().min(1).max(40) });
+
+/** Rename the account. */
+export const PATCH = withUser<Ctx>(async (user, request, { params }) => {
+  const parsed = renameSchema.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) return zodError(parsed.error);
+  const store = forUser(user.id);
+  const broker = await store.brokers.get(params.id);
+  if (!broker) return jsonError(404, "BROKER_NOT_FOUND");
+  await store.brokers.update(broker.id, { label: parsed.data.label });
   return NextResponse.json(publicBroker((await store.brokers.get(broker.id))!));
 });
 

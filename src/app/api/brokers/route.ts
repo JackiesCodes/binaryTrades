@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { accountName } from "@/lib/trading/account-names";
 import { z } from "zod";
 
 import { connectApiBroker } from "@/lib/brokers/api/connect";
@@ -109,13 +110,17 @@ export const POST = withUser(async (user, request) => {
     const existing = new Set((await getStore().brokers.all({ eq: { kind: "deriv" } })).map((b) => b.login));
     const encrypted = encryptSecret(input.token);
     const added: BrokerAccount[] = [];
+    const mine = await store.brokers.all();
     for (const a of active) {
       if (existing.has(a.account_id)) continue;
       const isDemo = a.account_type === "demo";
       const account: BrokerAccount = {
         ...base,
         id: newId(),
-        label: input.label || `Deriv ${isDemo ? "Demo" : "Real"} ${a.account_id}`,
+        label:
+          (active.length === 1 && input.label) ||
+          accountName({ kind: "deriv", server: null, login: a.account_id, is_demo: isDemo }, [...mine, ...added]) ||
+          `Deriv ${a.account_id}`,
         status: "connected",
         login: a.account_id,
         currency: a.currency,
