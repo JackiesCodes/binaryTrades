@@ -105,7 +105,9 @@ export function MarketsView() {
   const [retry, setRetry] = useState(0);
   // Watchlist, indicators, drawings and alerts: saved to the account (and this browser).
   const { doc, status: sync, update, refusal, clearRefusal } = useMarketsState();
-  const { state, view } = useDashboard();
+  const { state, view, scope } = useDashboard();
+  // Bots on the account(s) picked in the top bar.
+  const inPick = (b: { broker_account_id: string | null }) => !scope || (b.broker_account_id !== null && scope.ids.has(b.broker_account_id));
   const indicators = doc?.indicators ?? NO_INDICATORS;
   const watchlist = doc?.watchlist ?? NO_IDS;
   const alerts = doc?.alerts ?? NO_ALERTS;
@@ -173,15 +175,17 @@ export function MarketsView() {
     if (!state || meta?.provider !== "deriv") return [];
     return state.bots.flatMap((b) => {
       const broker = state.brokers.find((x) => x.id === b.broker_account_id);
-      return b.data_symbol === meta.code && broker ? [{ bot: b, accountLabel: broker.label, isDemo: broker.is_demo, currency: broker.currency }] : [];
+      return b.data_symbol === meta.code && broker && inPick(b) ? [{ bot: b, accountLabel: broker.label, isDemo: broker.is_demo, currency: broker.currency }] : [];
     });
-  }, [state, meta]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state, meta, scope]);
   useEffect(() => setTradeOpen(false), [symbolId]);
 
   // --- Bot on chart: a bot's strategy run over this market's latest candles, drawn on the chart ---
   const botsHere = useMemo(
-    () => (state && meta?.provider === "deriv" ? state.bots.filter((b) => b.data_symbol === meta.code) : []),
-    [state, meta],
+    () => (state && meta?.provider === "deriv" ? state.bots.filter((b) => b.data_symbol === meta.code && inPick(b)) : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [state, meta, scope],
   );
   // The bot you picked; otherwise (unless you switched it off) the market's own bot, a running one first.
   const viewBot =
@@ -242,9 +246,10 @@ export function MarketsView() {
     if (!state || meta?.provider !== "deriv") return [];
     const demo = new Set(state.brokers.filter((b) => b.is_demo).map((b) => b.id));
     return state.bots
-      .filter((b) => b.data_symbol === meta.code && b.broker_account_id && demo.has(b.broker_account_id))
+      .filter((b) => b.data_symbol === meta.code && b.broker_account_id && demo.has(b.broker_account_id) && inPick(b))
       .map((b) => ({ id: b.id, name: b.name, running: b.status === "running" }));
-  }, [state, meta]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state, meta, scope]);
   useEffect(() => {
     if (!refusal) return;
     toast(refusal, "error", 8000);

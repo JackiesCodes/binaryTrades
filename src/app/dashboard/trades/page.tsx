@@ -66,6 +66,9 @@ export default function TradesPage() {
 
   const bots = new Map(state.bots.map((b) => [b.id, b.name]));
   const accounts = state.brokers.filter((b) => (b.is_demo ? "demo" : "real") === view);
+  // Bots on the account(s) picked; bots without an account always listed.
+  const botHere = (b: { broker_account_id: string | null }) =>
+    !b.broker_account_id || (accountId === "all" ? accounts.some((x) => x.id === b.broker_account_id) : b.broker_account_id === accountId);
   const cur = accounts.find((b) => b.id === accountId)?.currency ?? accounts[0]?.currency ?? "USD";
   const closed = filtered.closed;
   const net = closed.reduce((s, t) => s + t.pnl, 0);
@@ -107,7 +110,7 @@ export default function TradesPage() {
               <span className="text-xs text-muted-foreground">Bot</span>
               <select className={selectClass} value={botId} onChange={(e) => setBotId(e.target.value)}>
                 <option value="all">All bots</option>
-                {state.bots.map((b) => (
+                {state.bots.filter(botHere).map((b) => (
                   <option key={b.id} value={b.id}>
                     {b.name}
                   </option>

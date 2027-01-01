@@ -253,6 +253,20 @@ export function useDashboard(): DashboardContextValue {
   return ctx;
 }
 
+/**
+ * The accounts a form may offer: the one account picked in the top bar, or every account in the chosen
+ * group (All real / All demo). `keep` is an account that must stay listed anyway, e.g. the one a bot
+ * being edited already trades on.
+ */
+export function useScopedBrokers(keep?: string | null): PublicBroker[] {
+  const { state, scope } = useDashboard();
+  return useMemo(() => {
+    const list = scope?.accounts ?? [];
+    const extra = keep && !list.some((b) => b.id === keep) ? state?.brokers.find((b) => b.id === keep) : undefined;
+    return extra ? [...list, extra] : list;
+  }, [state, scope, keep]);
+}
+
 function isDashboardState(x: unknown): x is DashboardState {
   const s = x as Partial<DashboardState> | null;
   return Boolean(

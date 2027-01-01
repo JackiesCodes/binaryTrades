@@ -70,7 +70,7 @@ function BotsPageInner() {
           <AsideTitle info="It trades on the account you choose: demo money or real money.">New bot</AsideTitle>
           {state.brokers.length ? (
             <>
-              <BotForm key={formKey} brokers={state.brokers} onDone={() => setFormKey((k) => k + 1)} />
+              <BotForm key={`${formKey}:${scope?.account?.id ?? view}`} brokers={scope?.accounts ?? state.brokers} onDone={() => setFormKey((k) => k + 1)} />
             </>
           ) : (
             <div className="space-y-3">

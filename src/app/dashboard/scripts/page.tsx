@@ -5,7 +5,7 @@ import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { BookOpen, ClipboardPaste, Code2, FileUp, FlaskConical, Rocket, Save, Trash2, TriangleAlert, Webhook } from "lucide-react";
 
-import { useDashboard } from "@/components/app/dashboard-context";
+import { useDashboard, useScopedBrokers } from "@/components/app/dashboard-context";
 import { useFeedback } from "@/components/app/feedback";
 import { EquityChart } from "@/components/app/equity-chart";
 import { TrailField } from "@/components/app/trail-field";
@@ -52,7 +52,8 @@ function ScriptStudio() {
   const search = useSearchParams();
   const editingId = search.get("bot");
   const editing = state?.bots.find((b) => b.id === editingId && b.strategy?.id === "script");
-  const scriptBots = state?.bots.filter((b) => b.strategy?.id === "script") ?? [];
+  // Script bots on the account(s) picked in the top bar; bots without an account always show.
+  const scriptBots = state?.bots.filter((b) => b.strategy?.id === "script" && (!b.broker_account_id || !scope || scope.ids.has(b.broker_account_id))) ?? [];
 
   const [code, setCode] = useState(SCRIPT_TEMPLATES[0]!.code);
   const [inputs, setInputs] = useState<Record<string, number>>({});
@@ -81,7 +82,9 @@ function ScriptStudio() {
   const [tab, setTab] = useState<"test" | "deploy">("test");
 
   // Follow the account chosen in the top bar; with a whole group chosen, its first account.
-  const scopeAccount = scope?.account?.id ?? scope?.accounts[0]?.id ?? state?.brokers[0]?.id ?? "";
+  const scopeAccount = scope?.account?.id ?? scope?.accounts[0]?.id ?? "";
+  // The accounts offered: those picked in the top bar, plus the one a script bot being edited trades on.
+  const pickable = useScopedBrokers(editingId ? brokerId : null);
   useEffect(() => {
     if (!editingId && scopeAccount) setBrokerId(scopeAccount);
   }, [scopeAccount, editingId]);
@@ -257,7 +260,7 @@ function ScriptStudio() {
               <FieldBox>
                 <div className="grid grid-cols-2 gap-3">
                   <Field label="Account" className="col-span-2">
-                    <AccountSelect brokers={state.brokers} value={brokerId} onChange={setBrokerId} />
+                    <AccountSelect brokers={pickable} value={brokerId} onChange={setBrokerId} />
                   </Field>
                   <Field label="Market" className="col-span-2" {...marketProps}>
                     <MarketSelect className={selectClass} value={market} options={markets.options} onChange={setMarket} />
@@ -321,7 +324,7 @@ function ScriptStudio() {
             </>
           ) : (
             <DeployPanel
-              brokers={state.brokers}
+              brokers={pickable}
               code={code}
               params={params}
               brokerId={brokerId}

@@ -12,7 +12,7 @@ import { BotPerformance } from "@/components/app/bot-performance";
 import { ChallengePanel } from "@/components/app/challenge";
 import { TradingHoursField } from "@/components/app/trading-hours-field";
 import { TrailField } from "@/components/app/trail-field";
-import { useDashboard } from "@/components/app/dashboard-context";
+import { useDashboard, useScopedBrokers } from "@/components/app/dashboard-context";
 import { TradeChart, TradeDialog } from "@/components/app/trade-chart";
 import { EmptyState, PageSkeleton, Panel, bookClass, selectClass } from "@/components/app/widgets";
 import { AsideTitle, FieldBox, KV, PositionCard, RangePills, Strip, Switcher, Workspace } from "@/components/app/workspace";
@@ -57,6 +57,8 @@ function BotView({ bot }: { bot: Bot }) {
   const [panel, setPanel] = useState<"settings" | "manual" | "challenge">(challengeOn ? "challenge" : "settings");
   const [risk, setRisk] = useState<RiskValue>(() => riskValueOf(bot));
   const [account, setAccount] = useState(bot.broker_account_id ?? "");
+  // Accounts picked in the top bar, plus the one this bot trades on now.
+  const pickable = useScopedBrokers(bot.broker_account_id);
   const [hours, setHours] = useState<TradingHours | null>(bot.trading_hours ?? null);
   const [trail, setTrail] = useState<TrailConfig | null>(bot.trail ?? null);
   const [size, setSize] = useState<number>(bot.deriv_multiplier);
@@ -205,7 +207,7 @@ function BotView({ bot }: { bot: Bot }) {
                         Choose account…
                       </option>
                     )}
-                    {state.brokers.map((b) => (
+                    {pickable.map((b) => (
                       <option key={b.id} value={b.id} className={bookClass(b.is_demo)}>
                         {brokerOptionLabel(b)}
                       </option>

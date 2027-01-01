@@ -5,7 +5,7 @@ import Link from "next/link";
 import { FlaskConical, Plus, Trophy } from "lucide-react";
 
 import { AccountSelect, MarketSelect, carryMarket, useMarkets } from "@/components/app/broker-symbol";
-import { useDashboard } from "@/components/app/dashboard-context";
+import { useDashboard, useScopedBrokers } from "@/components/app/dashboard-context";
 import { EquityChart } from "@/components/app/equity-chart";
 import { InfoTip } from "@/components/app/info-tip";
 import { DAY_LABELS, DAY_ORDER, HOUR_LABELS, PnlBars, browserZone } from "@/components/app/pnl-bars";
@@ -75,7 +75,8 @@ export default function StrategyLabPage() {
   const { state, scope } = useDashboard();
   // Markets and prices come from the top bar's account when it's a broker that can list them (Exness: XAUUSDm…).
   const [brokerId, setBrokerId] = useState("");
-  const scopeAccount = scope?.account?.id ?? scope?.accounts[0]?.id ?? state?.brokers[0]?.id ?? "";
+  const scopeAccount = scope?.account?.id ?? scope?.accounts[0]?.id ?? "";
+  const pickable = useScopedBrokers();
   useEffect(() => {
     if (scopeAccount) setBrokerId(scopeAccount);
   }, [scopeAccount]);
@@ -211,7 +212,7 @@ export default function StrategyLabPage() {
             <div className="grid grid-cols-2 gap-3">
               {state && state.brokers.length > 0 && (
                 <Field label="Account" className="col-span-2">
-                  <AccountSelect brokers={state.brokers} value={brokerId} onChange={setBrokerId} />
+                  <AccountSelect brokers={pickable} value={brokerId} onChange={setBrokerId} />
                 </Field>
               )}
               <Field
