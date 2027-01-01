@@ -329,10 +329,8 @@ export function AccountPicker({ onPicked }: { onPicked?: () => void }) {
             onClick={() => (setView(book), onPicked?.())}
             className={cn(row, !account && view === book && "bg-white/[0.08]")}
           >
-            <span className={cn("rounded-md px-1.5 py-0.5 text-[10px] font-semibold tracking-wider", book === "real" ? "bg-gold text-ink" : "bg-white/10 text-ivory")}>
-              {book === "real" ? "REAL" : "DEMO"}
-            </span>
-            <span className="flex-1 font-semibold text-ivory">All {book} accounts</span>
+            {/* Same code as the top bar: real money in green, demo in grey. */}
+            <span className={cn("flex-1 font-semibold", book === "real" ? "text-profit" : "text-muted-foreground")}>All {book} accounts</span>
             <span className="text-xs text-muted-foreground">{list.length}</span>
           </button>
           {list.map((b) => (
@@ -346,7 +344,7 @@ export function AccountPicker({ onPicked }: { onPicked?: () => void }) {
             >
               <span className={cn("h-2 w-2 shrink-0 rounded-full", b.status === "connected" ? "bg-profit" : "bg-amber-300")} aria-hidden />
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-ivory">{b.label}</span>
+                <span className={cn("block truncate", b.is_demo ? "text-ivory" : "font-semibold text-profit")}>{b.label}</span>
                 <span className="block truncate text-[11px] text-muted-foreground">
                   {brokerKindName(b.kind)}
                   {b.login ? ` · ${b.login}` : ""}
@@ -386,11 +384,20 @@ function BookSwitch() {
   }, [open]);
   if (!state?.brokers.length || !scope) return null;
   const real = scope.book === "real";
+  const name = scope.account ? scope.account.label : real ? "Real accounts" : "Demo accounts";
   return (
     <div ref={box} className="relative hidden lg:block">
-      <button type="button" onClick={() => setOpen((o) => !o)} aria-haspopup="listbox" aria-expanded={open} className={cn(chip, "max-w-[260px] hover:bg-white/[0.06]")}>
-        <span className={cn("rounded-md px-1.5 py-0.5 text-[10px] font-semibold tracking-wider", real ? "bg-gold text-ink" : "bg-white/10 text-ivory")}>{real ? "REAL" : "DEMO"}</span>
-        <span className="truncate">{scope.account ? scope.account.label : real ? "Real accounts" : "Demo accounts"}</span>
+      {/* No DEMO / REAL badge, to save room: real money shows in the site's green, demo in grey. */}
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={`${name} (${real ? "real money" : "demo"}) — change account`}
+        title={real ? "Real money" : "Demo"}
+        className={cn(chip, "max-w-[260px] hover:bg-white/[0.06]")}
+      >
+        <span className={cn("truncate", real ? "font-semibold text-profit" : "text-muted-foreground")}>{name}</span>
         <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
       </button>
       {open && (
