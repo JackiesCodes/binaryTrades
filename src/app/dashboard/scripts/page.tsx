@@ -19,6 +19,8 @@ import { api, brokerKindName, brokerOptionLabel, brokerSymbolFor, money, pct, pn
 import type { BacktestResult } from "@/lib/strategies/backtest";
 import { SCRIPT_REFERENCE, SCRIPT_TEMPLATES, looksLikePine } from "@/lib/strategies/script-templates";
 import { AUTO_MULTIPLIER, DATA_SYMBOLS, TIMEFRAMES, timeframeLabel } from "@/lib/trading/symbols";
+import { genericSymbol } from "@/lib/trading/symbol-match";
+import { BrokerSymbolInput } from "@/components/app/broker-symbol";
 import type { PublicBroker } from "@/lib/trading/state";
 import { sanitizeTrail, type TrailConfig } from "@/lib/trading/trail";
 import { DEFAULT_TRAIL } from "@/lib/prefs";
@@ -552,7 +554,6 @@ function DeployPanel({
   const [brokerId, setBrokerId] = useState(brokers.find((b) => b.is_demo)?.id ?? brokers[0]?.id ?? "");
   const broker = brokers.find((b) => b.id === brokerId);
   const [mt5Symbol, setMt5Symbol] = useState("");
-  const [mt5Edited, setMt5Edited] = useState(false);
   const [priceSource, setPriceSource] = useState<"broker" | "deriv">("broker");
   const [multiplier, setMultiplier] = useState<number>(AUTO_MULTIPLIER);
   const [startNow, setStartNow] = useState(!prefs.bot_defaults.start_paused);
@@ -560,10 +561,6 @@ function DeployPanel({
   const platform = brokerKindName(broker?.kind ?? "mt5");
   const killOn = state?.settings.kill_switch ?? false;
 
-  // Suggest the MT5 name of the chosen market (EURUSD for frxEURUSD) until the user types their own.
-  useEffect(() => {
-    if (!mt5Edited) setMt5Symbol(brokerSymbolFor(broker?.kind, dataSymbol));
-  }, [dataSymbol, mt5Edited, broker?.kind]);
 
   if (!brokers.length) {
     return (
@@ -675,14 +672,15 @@ function DeployPanel({
           </Field>
         )}
         {isMt5 && (
-          <Field label={`${platform} symbol`} hint={SYMBOL_HINTS[broker?.kind ?? "mt5"]}>
-            <Input
+          <Field label={`${platform} symbol`}>
+            {/* Filled in with this account's own name for the market (XAUUSD → XAUUSDm on Exness). */}
+            <BrokerSymbolInput
+              brokerId={brokerId}
               value={mt5Symbol}
+              onChange={(s) => setMt5Symbol(s)}
+              suggested={brokerSymbolFor(broker?.kind, dataSymbol) || genericSymbol(dataSymbol)}
               placeholder={broker?.kind === "oanda" ? "e.g. EUR_USD" : broker?.kind === "binance" || broker?.kind === "bybit" ? "e.g. BTCUSDT" : "e.g. EURUSDm"}
-              onChange={(e) => {
-                setMt5Symbol(e.target.value);
-                setMt5Edited(true);
-              }}
+              hint={SYMBOL_HINTS[broker?.kind ?? "mt5"]}
             />
           </Field>
         )}

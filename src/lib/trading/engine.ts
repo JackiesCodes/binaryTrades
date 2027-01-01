@@ -6,6 +6,7 @@ import { checkPriceAlerts, fetchRecentCandles } from "@/lib/markets/server-alert
 import { decryptSecret, encryptSecret } from "@/lib/secrets";
 import { atrSeries, getStrategy } from "@/lib/strategies";
 import { resolveLevels } from "@/lib/strategies/backtest";
+import { matchSymbol, type SymbolMatch } from "@/lib/trading/symbol-match";
 import { HIGHER_CANDLES, SCRIPT_STRATEGY_ID, higherTimeframes, scriptStrategy, type ScriptContext } from "@/lib/strategies/script";
 import { activeChallenge, advanceBookState, checkRisk, derivStake } from "@/lib/trading/risk";
 import { forUser, getSettings, getStore, log, newId, nowIso, updateSettings } from "@/lib/trading/store";
@@ -1010,6 +1011,51 @@ export function marketDataId(accountId: string, symbol: string, timeframe: numbe
   return `${accountId}:${symbol}:${timeframe}`;
 }
 
+/**
+ * Every market name a broker account can trade, as the broker spells them (cached an hour per account).
+ * Null when the platform can't list them (Deriv uses binaryTrades' own list; MT5 through the bridge EA).
+ */
+const symbolListCache = new Map<string, { at: number; names: string[] }>();
+export async function brokerSymbols(broker: BrokerAccount): Promise<string[] | null> {
+  if (!isApiBroker(broker)) return null;
+  const adapter = deps.apiAdapter(broker.kind);
+  if (!adapter.symbols) return null;
+  const hit = symbolListCache.get(broker.id);
+  if (hit && Date.now() - hit.at < 3600_000) return hit.names;
+  const names = await adapter.symbols(apiCredentials(broker));
+  if (names.length) symbolListCache.set(broker.id, { at: Date.now(), names });
+  return names.length ? names : null;
+}
+
+/** The account's own name for a market (XAUUSD → XAUUSDm), or null when it can't be listed. */
+export async function resolveBrokerSymbol(broker: BrokerAccount, wanted: string): Promise<SymbolMatch | null> {
+  const names = await brokerSymbols(broker).catch(() => null);
+  return names ? matchSymbol(wanted, names) : null;
+}
+
+/**
+ * A running bot whose symbol the broker doesn't know ("XAUUSD" on an Exness "m" account): switch it to the
+ * account's own name when it's clear which one that is, and say so. Returns the new symbol, or null.
+ */
+export async function repairBotSymbol(bot: Bot): Promise<string | null> {
+  if (!bot.broker_account_id) return null;
+  const store = forUser(bot.user_id);
+  const broker = await store.brokers.get(bot.broker_account_id);
+  if (!broker) return null;
+  const m = await resolveBrokerSymbol(broker, bot.symbol);
+  if (!m?.symbol || m.exact || m.symbol === bot.symbol) return null;
+  // Never swap the name under an open trade: the trade stays on the name it was opened with.
+  if ((await activeTrades(bot.user_id, { bot_id: bot.id })).length) return null;
+  await store.bots.update(bot.id, { symbol: m.symbol });
+  await log("info", `${bot.name}: ${bot.symbol} isn't a symbol on ${broker.label}; switched to ${m.symbol}, its name there`, {
+    user_id: bot.user_id,
+    bot_id: bot.id,
+  });
+  return m.symbol;
+}
+
+const UNKNOWN_SYMBOL = /isn't a symbol on this|has no symbol called|not (a )?(valid|known) (symbol|instrument)|unknown (symbol|instrument)|symbol not found|invalid instrument/i;
+
 export async function runBuiltinBot(bot: Bot): Promise<string> {
   const store = forUser(bot.user_id);
   const isScript = bot.strategy?.id === SCRIPT_STRATEGY_ID && Boolean(bot.strategy.code);
@@ -1213,8 +1259,12 @@ export async function tickUser(userId: string): Promise<Record<string, string>> 
       try {
         bots[key] = await runBuiltinBot(bot);
       } catch (error) {
-        bots[key] = `error: ${(error as Error).message}`;
-        await log("error", `${bot.name}: ${(error as Error).message}`, { user_id: userId, bot_id: bot.id });
+        const fixed = UNKNOWN_SYMBOL.test((error as Error).message) ? await repairBotSymbol(bot).catch(() => null) : null;
+        if (fixed) bots[key] = `symbol corrected to ${fixed}`;
+        else {
+          bots[key] = `error: ${(error as Error).message}`;
+          await log("error", `${bot.name}: ${(error as Error).message}`, { user_id: userId, bot_id: bot.id });
+        }
       }
       await recordCheck(bot, bots[key]!);
     }

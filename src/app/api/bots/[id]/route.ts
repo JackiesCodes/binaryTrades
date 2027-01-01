@@ -5,7 +5,7 @@ import { withUser } from "@/lib/auth/users";
 import { jsonError, zodError } from "@/lib/http";
 import { getStrategy } from "@/lib/strategies";
 import { MAX_SCRIPT_LENGTH, SCRIPT_STRATEGY_ID, ScriptError, checkScript } from "@/lib/strategies/script";
-import { activeTrades, closeTrade } from "@/lib/trading/engine";
+import { activeTrades, closeTrade, resolveBrokerSymbol } from "@/lib/trading/engine";
 import { hoursLabel, sanitizeHours } from "@/lib/trading/hours";
 import { sanitizeTrail, trailLabel } from "@/lib/trading/trail";
 import { forUser, getSettings, log } from "@/lib/trading/store";
@@ -109,6 +109,19 @@ export const PATCH = withUser<Ctx>(async (user, request, { params }) => {
         if (known(guess)) patch.data_symbol = guess;
       }
       patch.last_check = null;
+    }
+  }
+
+  // A new symbol or account on a broker with its own names: use the account's spelling (XAUUSD → XAUUSDm).
+  const switchedAccount = patch.broker_account_id !== undefined && patch.broker_account_id !== bot.broker_account_id;
+  if (patch.symbol !== undefined || switchedAccount) {
+    const target = patch.broker_account_id ?? bot.broker_account_id;
+    const broker = target ? await store.brokers.get(target) : null;
+    const wanted = patch.symbol ?? bot.symbol;
+    const own = broker && broker.kind !== "deriv" ? await resolveBrokerSymbol(broker, wanted) : null;
+    if (own?.symbol && own.symbol !== wanted) {
+      if (own.symbol === bot.symbol) delete patch.symbol;
+      else patch.symbol = own.symbol;
     }
   }
 

@@ -13,6 +13,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api, brokerKindName, brokerOptionLabel, brokerSymbolFor, SYMBOL_HINTS, usesOwnSymbols } from "@/lib/client";
 import { STRATEGIES, defaultParams, getStrategy } from "@/lib/strategies";
+import { genericSymbol } from "@/lib/trading/symbol-match";
+import { BrokerSymbolInput } from "@/components/app/broker-symbol";
 import { AUTO_MULTIPLIER, DATA_SYMBOLS, TIMEFRAMES, allowedMultipliers, defaultMultiplier, guessDataSymbol, isAutoMultiplier, symbolLabel } from "@/lib/trading/symbols";
 import type { PublicBroker } from "@/lib/trading/state";
 import type { Bot, Trade } from "@/lib/trading/types";
@@ -239,13 +241,17 @@ export function BotForm({ brokers, onDone }: { brokers: PublicBroker[]; onDone: 
       <div className="grid gap-4">
         {isMt5 ? (
           <>
-            <Field label={`${platform} symbol`} hint={SYMBOL_HINTS[broker?.kind ?? "mt5"]}>
-              <Input
+            <Field label={`${platform} symbol`}>
+              {/* Filled in with this account's own name for the market (XAUUSD → XAUUSDm on Exness). */}
+              <BrokerSymbolInput
+                brokerId={brokerId}
                 value={symbol}
-                onChange={(e) => {
-                  setSymbol(e.target.value);
-                  setDataSymbol(guessDataSymbol(e.target.value));
+                onChange={(v, auto) => {
+                  setSymbol(v);
+                  if (!auto) setDataSymbol(guessDataSymbol(v));
                 }}
+                suggested={brokerSymbolFor(broker?.kind, dataSymbol) || genericSymbol(dataSymbol)}
+                hint={SYMBOL_HINTS[broker?.kind ?? "mt5"]}
               />
             </Field>
             {source === "builtin" && (

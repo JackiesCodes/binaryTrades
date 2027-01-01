@@ -173,6 +173,12 @@ export const metaapi: BrokerAdapter = {
   name: "MetaTrader 5 (cloud)",
   sizeUnit: "lots",
 
+  async symbols(c) {
+    // MetaApi lists them as plain names: ["EURUSDm", "XAUUSDm", …].
+    const r = await client<unknown>(c, "/symbols");
+    return Array.isArray(r) ? r.filter((x): x is string => typeof x === "string") : [];
+  },
+
   account: info,
 
   async snapshot(c) {

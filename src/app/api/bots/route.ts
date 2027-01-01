@@ -7,6 +7,7 @@ import { randomToken } from "@/lib/secrets";
 import { defaultParams, getStrategy } from "@/lib/strategies";
 import { MAX_SCRIPT_LENGTH, SCRIPT_STRATEGY_ID, ScriptError, checkScript } from "@/lib/strategies/script";
 import { AUTO_MULTIPLIER, allowedMultipliers, guessDataSymbol, isAutoMultiplier, multiplierMessage } from "@/lib/trading/symbols";
+import { resolveBrokerSymbol } from "@/lib/trading/engine";
 import { forUser, getSettings, log, newId, nowIso } from "@/lib/trading/store";
 import { sanitizeTrail } from "@/lib/trading/trail";
 import type { Bot } from "@/lib/trading/types";
@@ -69,6 +70,10 @@ export const POST = withUser(async (user, request) => {
     strategy = { id: def.id, params: { ...defaultParams(def), ...input.strategy_params } };
   }
 
+  // The broker's own name for the market (XAUUSD → XAUUSDm on an Exness "m" account), when it's clear which.
+  const own = broker.kind !== "deriv" ? await resolveBrokerSymbol(broker, input.symbol) : null;
+  const symbol = own?.symbol ?? input.symbol;
+
   const startNow = Boolean(input.start) && !(await getSettings(user.id)).kill_switch;
   const existing = await store.bots.all();
   const bot: Bot = {
@@ -77,8 +82,8 @@ export const POST = withUser(async (user, request) => {
     name: input.name,
     source: input.source,
     broker_account_id: broker.id,
-    symbol: input.symbol,
-    data_symbol: input.data_symbol || guessDataSymbol(input.symbol),
+    symbol,
+    data_symbol: input.data_symbol || guessDataSymbol(symbol),
     price_source: broker.kind !== "deriv" ? input.price_source : "deriv",
     timeframe: input.timeframe,
     strategy,
@@ -95,6 +100,9 @@ export const POST = withUser(async (user, request) => {
     created_at: nowIso(),
   };
   await store.bots.insert(bot);
+  if (symbol !== input.symbol) {
+    await log("info", `Bot "${bot.name}": ${input.symbol} is called ${symbol} on ${broker.label}, so the bot uses ${symbol}`, { user_id: user.id, bot_id: bot.id });
+  }
   await log("info", `Bot "${bot.name}" created on ${broker.label}${broker.is_demo ? " (demo)" : ""}${startNow ? " and started" : ""}`, {
     user_id: user.id,
     bot_id: bot.id,

@@ -110,6 +110,11 @@ export const oanda: BrokerAdapter = {
   name: "OANDA",
   sizeUnit: "units",
 
+  async symbols(c) {
+    const r = await req<{ instruments?: Array<{ name?: string }> }>(c, `${acct(c)}/instruments`);
+    return (r.instruments ?? []).map((i) => String(i.name ?? "")).filter(Boolean);
+  },
+
   async discover(c) {
     const res = await req<{ accounts: Array<{ id: string }> }>(c, "/v3/accounts");
     if (!res.accounts?.length) throw new BrokerError("OANDA: this token has no accounts");

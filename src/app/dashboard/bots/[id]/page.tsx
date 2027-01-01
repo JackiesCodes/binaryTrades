@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { BrokerSymbolInput } from "@/components/app/broker-symbol";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ArrowLeft, Octagon, Trash2 } from "lucide-react";
@@ -207,7 +208,11 @@ function BotView({ bot }: { bot: Bot }) {
                     {s.open.length ? " · close its trade to change" : ""}
                   </span>
                   {broker && usesOwnSymbols(broker.kind) ? (
-                    <Input value={symbol} onChange={(e) => setSymbol(e.target.value)} disabled={s.open.length > 0} autoComplete="off" aria-label="Symbol" />
+                    s.open.length > 0 ? (
+                      <Input value={symbol} disabled aria-label="Symbol" />
+                    ) : (
+                      <BrokerSymbolInput brokerId={broker.id} value={symbol} onChange={(v) => setSymbol(v)} hint={SYMBOL_HINTS[broker.kind]} />
+                    )
                   ) : (
                     <select className={selectClass} value={symbol} onChange={(e) => setSymbol(e.target.value)} disabled={s.open.length > 0}>
                       {!DATA_SYMBOLS.some((d) => d.value === symbol) && <option value={symbol}>{symbol}</option>}
@@ -218,7 +223,6 @@ function BotView({ bot }: { bot: Bot }) {
                       ))}
                     </select>
                   )}
-                  {broker && usesOwnSymbols(broker.kind) && <span className="text-[11px] text-muted-foreground">{SYMBOL_HINTS[broker.kind]}</span>}
                 </label>
                 {broker?.kind === "deriv" && <MultiplierField symbol={bot.symbol} value={size} onChange={setSize} />}
                 <TradingHoursField value={hours} onChange={setHours} />

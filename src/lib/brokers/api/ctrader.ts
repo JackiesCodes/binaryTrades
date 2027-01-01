@@ -238,6 +238,8 @@ export const ctrader: BrokerAdapter = {
   name: "cTrader",
   sizeUnit: "lots",
 
+  symbols: (c) => session(c, isLive(c), async (send) => (await meta(c, send)).symbols.map((s) => String(s.symbolName ?? "")).filter(Boolean)),
+
   async refresh(c) {
     // Tokens last about 30 days: renew a week before they run out.
     if (!c.refresh_token || num(c.expires_at, 0) - Date.now() > 7 * 86400_000) return null;

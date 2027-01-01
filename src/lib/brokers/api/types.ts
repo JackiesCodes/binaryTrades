@@ -109,6 +109,8 @@ export interface BrokerAdapter {
   close(c: ApiCredentials, trade: TradeRef): Promise<CloseResult>;
   /** Result of a trade that is no longer open (closed by its stop or target, or by hand). Null if not found yet. */
   closedResult(c: ApiCredentials, trade: TradeRef): Promise<CloseResult | null>;
+  /** Every market name this account can trade, exactly as the broker spells them (e.g. "XAUUSDm"). */
+  symbols?(c: ApiCredentials): Promise<string[]>;
   /** Candles, oldest first, the newest possibly still forming. timeframe in seconds. */
   candles(c: ApiCredentials, symbol: string, timeframe: number, count: number): Promise<Candle[]>;
 }

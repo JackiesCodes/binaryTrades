@@ -1,6 +1,7 @@
 import type { Candle } from "@/lib/strategies/types";
 import { call, num } from "@/lib/brokers/api/http";
 import { sizeFromRisk } from "@/lib/brokers/api/sizing";
+import { matchSymbol } from "@/lib/trading/symbol-match";
 import { BrokerError, type AccountInfo, type ApiCredentials, type BrokerAdapter, type BrokerPosition, type TradeRef } from "@/lib/brokers/api/types";
 
 /**
@@ -130,6 +131,52 @@ async function spec(c: ApiCredentials, symbol: string): Promise<Json> {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** Symbol names in a MetaRPC reply, whatever its shape: ["EURUSDm"…], { symbols: […] }, [{ name }…], { Symbols: … }. */
+export function namesIn(data: unknown, depth = 0): string[] {
+  if (depth > 3 || data === null || data === undefined) return [];
+  if (Array.isArray(data)) {
+    const out: string[] = [];
+    for (const x of data) {
+      if (typeof x === "string" && x.trim()) out.push(x.trim());
+      else if (x && typeof x === "object") {
+        const o = x as Json;
+        const n = o.name ?? o.Name ?? o.symbol ?? o.Symbol ?? o.symbolName ?? o.SymbolName;
+        if (typeof n === "string" && n.trim()) out.push(n.trim());
+      }
+    }
+    return out;
+  }
+  if (typeof data === "object") {
+    for (const [k, v] of Object.entries(data as Json)) {
+      if (/symbol|names|list|items/i.test(k) && typeof v === "object") {
+        const found = namesIn(v, depth + 1);
+        if (found.length) return found;
+      }
+    }
+  }
+  return [];
+}
+
+/** Every symbol the account can see (cached for an hour): SymbolList, else the paged SymbolParamsMany. */
+const symbolCache = new Map<string, { at: number; names: string[] }>();
+export async function symbolNames(c: ApiCredentials): Promise<string[]> {
+  const key = `${c.terminal_id}`;
+  const hit = symbolCache.get(key);
+  if (hit && Date.now() - hit.at < 3600_000) return hit.names;
+  let names = namesIn(await rpc<Json>(c, "/SymbolList").catch(() => null));
+  if (!names.length) {
+    for (let page = 1; page <= 10; page++) {
+      const d = await rpc<Json>(c, "/SymbolParamsMany", { itemsPerPage: 1000, pageNumber: page }).catch(() => null);
+      const rows = namesIn(d?.symbolInfos ?? d);
+      names.push(...rows);
+      if (rows.length < 1000) break;
+    }
+  }
+  names = [...new Set(names)];
+  if (names.length) symbolCache.set(key, { at: Date.now(), names });
+  return names;
+}
+
 /**
  * Makes sure MT5 knows the symbol and has it in Market Watch (MT5 only streams prices and downloads history
  * for symbols there). A wrong name gets a clear error with the account's similar names, e.g. XAUUSD → XAUUSDm.
@@ -140,10 +187,7 @@ export async function prepareSymbol(c: ApiCredentials, symbol: string): Promise<
   if (Date.now() - (ready.get(key) ?? 0) < 600_000) return;
   const exist = await rpc<Json>(c, "/SymbolExist", { name: symbol }).catch(() => null);
   if (exist && exist.exists === false) {
-    const all = await rpc<Json>(c, "/SymbolList").catch(() => null);
-    const names: string[] = Array.isArray(all?.symbols) ? all.symbols : Array.isArray(all?.symbolsList) ? all.symbolsList : [];
-    const base = symbol.toUpperCase().replace(/[^A-Z0-9]/g, "");
-    const like = names.filter((n) => n.toUpperCase().replace(/[^A-Z0-9]/g, "").startsWith(base)).slice(0, 5);
+    const like = matchSymbol(symbol, await symbolNames(c).catch(() => [])).candidates.slice(0, 5);
     throw new BrokerError(
       `${symbol} isn't a symbol on this MT5 account.${like.length ? ` Similar: ${like.join(", ")} — set the bot's symbol to the right one.` : " Use the exact name from your MT5 Market Watch (on Exness often with an “m”, e.g. XAUUSDm)."}`,
     );
@@ -206,6 +250,8 @@ export const metarpc: BrokerAdapter = {
   kind: "metarpc",
   name: "MetaTrader 5 (MetaRPC)",
   sizeUnit: "lots",
+
+  symbols: (c) => symbolNames(c),
 
   async discover(c) {
     const key = (c.key ?? "").trim();

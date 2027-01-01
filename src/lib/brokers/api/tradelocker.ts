@@ -160,6 +160,8 @@ export const tradelocker: BrokerAdapter = {
   name: "TradeLocker",
   sizeUnit: "lots",
 
+  symbols: async (c) => (await instruments(c)).map((i) => i.name),
+
   async discover(c) {
     const r = await api<Json>(c, "/auth/jwt/all-accounts", { accNum: false });
     const list = (r.accounts ?? []) as Json[];

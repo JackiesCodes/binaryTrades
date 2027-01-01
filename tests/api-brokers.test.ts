@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import type { BrokerAdapter, BrokerPosition, OpenRequest } from "@/lib/brokers/api";
 import { roundToStep, sizeFromRisk } from "@/lib/brokers/api/sizing";
-import { activeTrades, apiCredentials, botCandles, clearCandleCache, deps, encryptCredentials, processSignal, runEngineTick } from "@/lib/trading/engine";
+import { activeTrades, apiCredentials, botCandles, brokerSymbols, clearCandleCache, deps, encryptCredentials, processSignal, repairBotSymbol, resolveBrokerSymbol, runEngineTick } from "@/lib/trading/engine";
 import { getStore, newId, nowIso, resetStore } from "@/lib/trading/store";
 import type { Bot, BrokerAccount } from "@/lib/trading/types";
 
@@ -153,6 +153,49 @@ describe("API brokers in the engine", () => {
       fake.snapshot = prev;
     }
     expect(await getStore().brokers.get(a.id)).toMatchObject({ status: "error", error: "OANDA: Insufficient authorization to perform request." });
+  });
+});
+
+describe("the broker's own symbol names", () => {
+  const names = ["EURUSDm", "GBPUSDm", "XAUUSDm", "USDJPYm"];
+  const withList = { ...fake, symbols: async () => names };
+
+  it("finds XAUUSDm for XAUUSD on an Exness m account", async () => {
+    deps.apiAdapter = () => withList;
+    try {
+      const a = await account();
+      expect(await brokerSymbols(a)).toEqual(names);
+      expect((await resolveBrokerSymbol(a, "XAUUSD"))?.symbol).toBe("XAUUSDm");
+    } finally {
+      deps.apiAdapter = () => fake;
+    }
+  });
+
+  it("switches a bot saved with the plain name, but never under an open trade", async () => {
+    deps.apiAdapter = () => withList;
+    try {
+      const a = await account();
+      const b = bot(a.id, { symbol: "XAUUSD", data_symbol: "frxXAUUSD", source: "builtin" });
+      await getStore().bots.insert(b);
+      expect(await repairBotSymbol(b)).toBe("XAUUSDm");
+      expect((await getStore().bots.get(b.id))?.symbol).toBe("XAUUSDm");
+      // Already right: nothing to do.
+      expect(await repairBotSymbol({ ...b, symbol: "XAUUSDm" })).toBeNull();
+
+      const c = bot(a.id, { symbol: "EURUSD", source: "builtin" });
+      await getStore().bots.insert(c);
+      await processSignal({ bot: c, source: "tradingview", action: "buy", price: 1.1, sl: 1.09, tp: 1.12 });
+      expect((await activeTrades(U, { bot_id: c.id })).length).toBe(1);
+      expect(await repairBotSymbol(c)).toBeNull();
+    } finally {
+      deps.apiAdapter = () => fake;
+    }
+  });
+
+  it("says nothing when the platform can't list its names", async () => {
+    const a = await account();
+    expect(await brokerSymbols(a)).toBeNull();
+    expect(await resolveBrokerSymbol(a, "XAUUSD")).toBeNull();
   });
 });
 
