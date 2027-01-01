@@ -4,8 +4,10 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Check, Loader2 } from "lucide-react";
 
 import { Input } from "@/components/ui/input";
-import { api } from "@/lib/client";
-import { matchSymbol } from "@/lib/trading/symbol-match";
+import { selectClass } from "@/components/app/widgets";
+import { api, brokerOptionLabel } from "@/lib/client";
+import { DATA_SYMBOLS } from "@/lib/trading/symbols";
+import { brokerMarketOptions, matchSymbol, type MarketOption } from "@/lib/trading/symbol-match";
 import { cn } from "@/lib/utils";
 
 interface Listing {
@@ -16,7 +18,7 @@ interface Listing {
 
 // One download per account per visit: the names rarely change.
 const listings = new Map<string, Promise<Listing>>();
-function listingFor(brokerId: string): Promise<Listing> {
+export function listingFor(brokerId: string): Promise<Listing> {
   let p = listings.get(brokerId);
   if (!p) {
     p = api<Listing>(`/api/brokers/${brokerId}/symbols`).catch((e: Error) => ({ supported: true, names: [], error: e.message }));
@@ -148,5 +150,76 @@ export function BrokerSymbolInput({
       )}
       {note && <p className={cn("text-xs leading-relaxed", tone)}>{note}</p>}
     </div>
+  );
+}
+
+const DERIV_OPTIONS: MarketOption[] = DATA_SYMBOLS.map((d) => ({ value: d.value, label: d.label, group: d.group, data: d.value }));
+
+/**
+ * The markets to offer for an account: its own symbols for brokers that can list them (XAUUSDm on Exness,
+ * no Volatility indices), Deriv's markets for Deriv accounts, MT5 through the bridge EA, or no account.
+ */
+export function useMarkets(broker: { id: string; kind: string } | undefined): { options: MarketOption[]; fromBroker: boolean; loading: boolean; error?: string } {
+  const own = Boolean(broker && broker.kind !== "deriv");
+  const [listing, setListing] = useState<{ id: string; l: Listing } | null>(null);
+  useEffect(() => {
+    if (!own || !broker) return;
+    let alive = true;
+    listingFor(broker.id).then((l) => alive && setListing({ id: broker.id, l }));
+    return () => {
+      alive = false;
+    };
+  }, [own, broker?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  return useMemo(() => {
+    if (!own || !broker) return { options: DERIV_OPTIONS, fromBroker: false, loading: false };
+    const l = listing?.id === broker.id ? listing.l : null;
+    if (!l) return { options: DERIV_OPTIONS, fromBroker: false, loading: true };
+    if (!l.names.length) return { options: DERIV_OPTIONS, fromBroker: false, loading: false, error: l.error };
+    return { options: brokerMarketOptions(l.names, DATA_SYMBOLS), fromBroker: true, loading: false };
+  }, [own, broker, listing]);
+}
+
+/** The option to pick in a new list for the market chosen before (EUR/USD stays EUR/USD, under the account's name). */
+export function carryMarket(value: string, before: MarketOption | undefined, options: MarketOption[]): string {
+  if (options.some((o) => o.value === value)) return value;
+  const data = before?.data ?? (DATA_SYMBOLS.some((d) => d.value === value) ? value : null);
+  return (data && options.find((o) => o.data === data)?.value) ?? options[0]?.value ?? value;
+}
+
+/** A Market select grouped as the options say (Forex, Commodities… then "More on this account"). */
+export function MarketSelect({ value, options, onChange, className }: { value: string; options: MarketOption[]; onChange: (v: string) => void; className?: string }) {
+  const groups = useMemo(() => {
+    const m = new Map<string, MarketOption[]>();
+    for (const o of options) m.set(o.group, [...(m.get(o.group) ?? []), o]);
+    return [...m];
+  }, [options]);
+  const missing = value && !options.some((o) => o.value === value);
+  return (
+    <select className={className} value={value} onChange={(e) => onChange(e.target.value)}>
+      {missing && <option value={value}>{value}</option>}
+      {groups.map(([g, list]) => (
+        <optgroup key={g} label={g}>
+          {list.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </optgroup>
+      ))}
+    </select>
+  );
+}
+
+/** Pick the account whose markets and prices to use. */
+export function AccountSelect({ brokers, value, onChange }: { brokers: Array<{ id: string; label: string; kind: string; is_demo: boolean }>; value: string; onChange: (id: string) => void }) {
+  return (
+    <select className={selectClass} value={value} onChange={(e) => onChange(e.target.value)}>
+      {!brokers.some((b) => b.id === value) && <option value="">Deriv market data (no account)</option>}
+      {brokers.map((b) => (
+        <option key={b.id} value={b.id}>
+          {brokerOptionLabel(b)}
+        </option>
+      ))}
+    </select>
   );
 }

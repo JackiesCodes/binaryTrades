@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import type { BrokerAdapter, BrokerPosition, OpenRequest } from "@/lib/brokers/api";
 import { roundToStep, sizeFromRisk } from "@/lib/brokers/api/sizing";
-import { activeTrades, apiCredentials, botCandles, brokerSymbols, clearCandleCache, deps, encryptCredentials, processSignal, repairBotSymbol, resolveBrokerSymbol, runEngineTick } from "@/lib/trading/engine";
+import { activeTrades, apiCredentials, botCandles, brokerSymbols, clearCandleCache, deps, encryptCredentials, marketHistory, processSignal, repairBotSymbol, resolveBrokerSymbol, runEngineTick } from "@/lib/trading/engine";
 import { getStore, newId, nowIso, resetStore } from "@/lib/trading/store";
 import type { Bot, BrokerAccount } from "@/lib/trading/types";
 
@@ -190,6 +190,25 @@ describe("the broker's own symbol names", () => {
     } finally {
       deps.apiAdapter = () => fake;
     }
+  });
+
+  it("tests on the broker's own candles, and falls back to Deriv's same market with a note", async () => {
+    const a = await account();
+    const own = await marketHistory(U, { broker_account_id: a.id, symbol: "XAUUSDm", data_symbol: "frxXAUUSD", timeframe: 60, count: 400, min: 300 });
+    expect(own).toMatchObject({ source: "broker", symbol: "XAUUSDm" });
+    expect(own.candles[0]!.close).toBe(2); // the fake broker's candles, not Deriv's (1.1)
+
+    deps.apiAdapter = () => ({ ...fake, candles: async () => { throw new Error("no history"); } });
+    try {
+      const fallback = await marketHistory(U, { broker_account_id: a.id, symbol: "XAUUSDm", data_symbol: "frxXAUUSD", timeframe: 60, count: 400 });
+      expect(fallback.source).toBe("deriv");
+      expect(fallback.note).toMatch(/XAUUSDm.*no history.*Deriv's frxXAUUSD/);
+      // A market only the broker has: no Deriv fallback, so the error is shown.
+      await expect(marketHistory(U, { broker_account_id: a.id, symbol: "USTECm", timeframe: 60, count: 400 })).rejects.toThrow(/USTECm/);
+    } finally {
+      deps.apiAdapter = () => fake;
+    }
+    expect((await marketHistory(U, { data_symbol: "R_75", timeframe: 60, count: 10 })).source).toBe("deriv");
   });
 
   it("says nothing when the platform can't list its names", async () => {

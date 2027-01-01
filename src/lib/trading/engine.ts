@@ -984,6 +984,34 @@ export async function botCandles(bot: Bot, count = 400, timeframe = bot.timefram
 }
 
 /**
+ * Price history for tests and the Strategy Lab: from the broker account's own candles for its symbol when an
+ * API account is chosen (what its bot would trade on), else Deriv's. If the broker can't give enough history
+ * and Deriv has the same market, Deriv's candles are used and `note` says so.
+ */
+export async function marketHistory(
+  userId: string,
+  opts: { broker_account_id?: string | null; symbol?: string | null; data_symbol?: string | null; timeframe: number; count: number; min?: number },
+): Promise<{ candles: Candle[]; source: "broker" | "deriv"; symbol: string; note?: string }> {
+  const min = opts.min ?? 1;
+  const deriv = async () => {
+    if (!opts.data_symbol) throw new Error("No price history for this market");
+    return { candles: await deps.candles(opts.data_symbol, opts.timeframe, opts.count), source: "deriv" as const, symbol: opts.data_symbol };
+  };
+  const broker = opts.broker_account_id ? await forUser(userId).brokers.get(opts.broker_account_id) : null;
+  if (!broker || !isApiBroker(broker) || !opts.symbol) return deriv();
+  let reason: string;
+  try {
+    const candles = await deps.apiAdapter(broker.kind).candles(apiCredentials(broker), opts.symbol, opts.timeframe, opts.count);
+    if (candles.length >= min) return { candles, source: "broker", symbol: opts.symbol };
+    reason = `${broker.label} gave only ${candles.length} candles of ${opts.symbol}`;
+  } catch (error) {
+    reason = `${broker.label} couldn't send ${opts.symbol} prices (${(error as Error).message})`;
+  }
+  if (!opts.data_symbol) throw new Error(reason);
+  return { ...(await deriv()), note: `${reason}, so this used Deriv's ${opts.data_symbol} prices instead` };
+}
+
+/**
  * Many users' bots trade the same few markets: within one run (a few seconds), bots on the same
  * market and timeframe share one download instead of each asking Deriv.
  */

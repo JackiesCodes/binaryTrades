@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { derivCandles } from "@/lib/brokers/deriv";
 import { withUser } from "@/lib/auth/users";
 import { jsonError, zodError } from "@/lib/http";
 import { defaultParams, getStrategy } from "@/lib/strategies";
 import { optimise, runBacktest } from "@/lib/strategies/backtest";
+import { marketHistory } from "@/lib/trading/engine";
 import { inTradingHours, sanitizeHours } from "@/lib/trading/hours";
 
 export const dynamic = "force-dynamic";
@@ -13,7 +13,11 @@ export const maxDuration = 60;
 
 const schema = z.object({
   action: z.enum(["backtest", "optimise"]),
-  data_symbol: z.string().min(1),
+  /** Deriv's market; optional when a broker account and its symbol are given. */
+  data_symbol: z.string().min(1).optional(),
+  /** Test on this broker account's own candles for `symbol` (e.g. XAUUSDm on Exness). */
+  broker_account_id: z.string().max(64).optional(),
+  symbol: z.string().trim().max(40).optional(),
   timeframe: z.coerce.number().int().positive(),
   bars: z.coerce.number().int().min(300).max(5000).default(5000),
   strategy_id: z.string().optional(),
@@ -25,14 +29,17 @@ const schema = z.object({
   trading_hours: z.unknown().optional(),
 });
 
-export const POST = withUser(async (_user, request) => {
+export const POST = withUser(async (user, request) => {
   const parsed = schema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return zodError(parsed.error);
   const input = parsed.data;
 
+  if (!input.data_symbol && !(input.broker_account_id && input.symbol)) return jsonError(400, "INVALID_REQUEST", { data_symbol: ["Choose a market"] });
   let candles;
+  let history;
   try {
-    candles = await derivCandles(input.data_symbol, input.timeframe, input.bars);
+    history = await marketHistory(user.id, { ...input, count: input.bars, min: 300 });
+    candles = history.candles;
   } catch (error) {
     return jsonError(502, "MARKET_DATA_UNAVAILABLE", (error as Error).message);
   }
@@ -44,7 +51,12 @@ export const POST = withUser(async (_user, request) => {
     costPercent: input.cost_percent,
     timeframe: input.timeframe,
   };
-  const range = { from: candles[0]!.epoch, to: candles[candles.length - 1]!.epoch, bars: candles.length };
+  const range = {
+    from: candles[0]!.epoch,
+    to: candles[candles.length - 1]!.epoch,
+    bars: candles.length,
+    prices: { source: history.source, symbol: history.symbol, note: history.note ?? null },
+  };
 
   if (input.action === "optimise") {
     return NextResponse.json({ range, leaderboard: optimise(candles, options) });

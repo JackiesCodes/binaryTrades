@@ -1,9 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { FlaskConical, Plus, Trophy } from "lucide-react";
 
+import { AccountSelect, MarketSelect, carryMarket, useMarkets } from "@/components/app/broker-symbol";
+import { useDashboard } from "@/components/app/dashboard-context";
 import { EquityChart } from "@/components/app/equity-chart";
 import { DAY_LABELS, DAY_ORDER, HOUR_LABELS, PnlBars, browserZone } from "@/components/app/pnl-bars";
 import { TradingHoursField } from "@/components/app/trading-hours-field";
@@ -17,7 +19,7 @@ import { STRATEGIES, defaultParams, getStrategy } from "@/lib/strategies";
 import type { BacktestMetrics, BacktestResult, BacktestTrade, OptimiseEntry } from "@/lib/strategies/backtest";
 import { hoursLabel, type TradingHours } from "@/lib/trading/hours";
 import { byTimeOfDay } from "@/lib/trading/performance";
-import { DATA_SYMBOLS, TIMEFRAMES, timeframeLabel } from "@/lib/trading/symbols";
+import { TIMEFRAMES, timeframeLabel } from "@/lib/trading/symbols";
 import { cn } from "@/lib/utils";
 
 /** Extra fields of a single backtest: every trade's [open epoch, P&L], and the no-hours run when hours were set. */
@@ -31,21 +33,34 @@ interface Range {
   from: number;
   to: number;
   bars: number;
+  prices?: { source: "broker" | "deriv"; symbol: string; note: string | null };
 }
 
 function dateRange(r: Range) {
   const d = (s: number) => new Date(s * 1000).toLocaleDateString();
-  return `${d(r.from)} → ${d(r.to)} · ${r.bars} candles`;
+  const from = r.prices ? (r.prices.source === "broker" ? ` · ${r.prices.symbol} prices from your broker` : ` · Deriv's prices`) : "";
+  return `${d(r.from)} → ${d(r.to)} · ${r.bars} candles${from}`;
 }
 
-function deployHref(strategyId: string, params: Record<string, number>, dataSymbol: string, timeframe: number) {
+/** Where a market's prices came from, so "Create bot" opens on the same account and symbol. */
+interface MarketRef {
+  symbol: string;
+  data: string | null;
+  account: string | null;
+}
+
+function deployHref(strategyId: string, params: Record<string, number>, m: MarketRef, timeframe: number) {
   const q = new URLSearchParams({
     new: "1",
     strategy: strategyId,
     params: JSON.stringify(params),
-    data_symbol: dataSymbol,
+    data_symbol: m.data ?? m.symbol,
     timeframe: String(timeframe),
   });
+  if (m.account) {
+    q.set("account", m.account);
+    q.set("symbol", m.symbol);
+  }
   return `/dashboard/bots?${q}`;
 }
 
@@ -56,7 +71,27 @@ const paramText = (p: Record<string, number>) =>
 
 export default function StrategyLabPage() {
   const [mode, setMode] = useState<"optimise" | "backtest">("optimise");
-  const [dataSymbol, setDataSymbol] = useState("frxEURUSD");
+  const { state, scope } = useDashboard();
+  // Markets and prices come from the top bar's account when it's a broker that can list them (Exness: XAUUSDm…).
+  const [brokerId, setBrokerId] = useState("");
+  const scopeAccount = scope?.account?.id ?? scope?.accounts[0]?.id ?? state?.brokers[0]?.id ?? "";
+  useEffect(() => {
+    if (scopeAccount) setBrokerId(scopeAccount);
+  }, [scopeAccount]);
+  const broker = state?.brokers.find((b) => b.id === brokerId);
+  const markets = useMarkets(broker);
+  const [market, setMarket] = useState("frxEURUSD");
+  const option = markets.options.find((o) => o.value === market);
+  const lastOption = useRef(option);
+  useEffect(() => {
+    if (markets.loading) return;
+    setMarket((m) => carryMarket(m, lastOption.current, markets.options));
+  }, [markets.options, markets.loading]);
+  useEffect(() => {
+    if (option) lastOption.current = option;
+  }, [option]);
+  const dataSymbol = markets.fromBroker ? option?.data ?? null : market;
+  const ref: MarketRef = { symbol: market, data: dataSymbol, account: markets.fromBroker ? brokerId : null };
   const [timeframe, setTimeframe] = useState(3600);
   const [risk, setRisk] = useState(1);
   const [cost, setCost] = useState(0.02);
@@ -64,17 +99,19 @@ export default function StrategyLabPage() {
   const [params, setParams] = useState<Record<string, number>>(defaultParams(STRATEGIES[0]!));
   const [busy, setBusy] = useState<"optimise" | "backtest" | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [board, setBoard] = useState<{ range: Range; leaderboard: OptimiseEntry[]; symbol: string; timeframe: number } | null>(null);
+  const [board, setBoard] = useState<{ range: Range; leaderboard: OptimiseEntry[]; symbol: string; label: string; market: MarketRef; timeframe: number } | null>(null);
   const [selected, setSelected] = useState(0);
   const [single, setSingle] = useState<
-    (BacktestResult & SingleExtras & { range: Range; symbol: string; timeframe: number; strategyId: string; params: Record<string, number> }) | null
+    (BacktestResult & SingleExtras & { range: Range; symbol: string; label: string; market: MarketRef; timeframe: number; strategyId: string; params: Record<string, number> }) | null
   >(null);
   const [hours, setHours] = useState<TradingHours | null>(null);
   // Which result the chart and numbers show.
   const [showing, setShowing] = useState<"board" | "single">("board");
   const def = getStrategy(strategyId)!;
 
-  const common = { data_symbol: dataSymbol, timeframe, risk_percent: risk, cost_percent: cost };
+  const marketBody = markets.fromBroker ? { broker_account_id: brokerId, symbol: market, data_symbol: dataSymbol ?? undefined } : { data_symbol: market };
+  const common = { ...marketBody, timeframe, risk_percent: risk, cost_percent: cost };
+  const label = option?.label ?? market;
 
   const run = async (action: "optimise" | "backtest") => {
     setBusy(action);
@@ -82,7 +119,7 @@ export default function StrategyLabPage() {
     try {
       if (action === "optimise") {
         const res = await api<{ range: Range; leaderboard: OptimiseEntry[] }>("/api/strategy-lab", "POST", { action, ...common });
-        setBoard({ ...res, symbol: dataSymbol, timeframe });
+        setBoard({ ...res, symbol: market, label, market: ref, timeframe });
         setSelected(0);
         setShowing("board");
       } else {
@@ -93,7 +130,7 @@ export default function StrategyLabPage() {
           params,
           ...(hours ? { trading_hours: hours } : {}),
         });
-        setSingle({ ...res, symbol: dataSymbol, timeframe, strategyId, params });
+        setSingle({ ...res, symbol: market, label, market: ref, timeframe, strategyId, params });
         setShowing("single");
       }
     } catch (e) {
@@ -113,9 +150,9 @@ export default function StrategyLabPage() {
           equity: pick.equity,
           trades: null as BacktestTrade[] | null,
           range: board.range,
-          symbol: board.symbol,
+          symbol: board.label,
           timeframe: board.timeframe,
-          href: deployHref(pick.strategy_id, pick.params, board.symbol, board.timeframe),
+          href: deployHref(pick.strategy_id, pick.params, board.market, board.timeframe),
           params: pick.params,
           train: pick.in_sample.return_percent,
         }
@@ -126,9 +163,9 @@ export default function StrategyLabPage() {
             equity: single.equity,
             trades: single.trades,
             range: single.range,
-            symbol: single.symbol,
+            symbol: single.label,
             timeframe: single.timeframe,
-            href: deployHref(single.strategyId, single.params, single.symbol, single.timeframe),
+            href: deployHref(single.strategyId, single.params, single.market, single.timeframe),
             params: single.params,
             train: null as number | null,
           }
@@ -137,7 +174,6 @@ export default function StrategyLabPage() {
     () => (single ? byTimeOfDay(single.trade_times.map(([epoch, pnl]) => ({ side: "buy", pnl, risk_amount: 0, opened_at: new Date(epoch * 1000).toISOString(), closed_at: new Date(epoch * 1000).toISOString() })), browserZone()) : null),
     [single],
   );
-  const marketLabel = (s: string) => DATA_SYMBOLS.find((d) => d.value === s)?.label ?? s;
 
   return (
     <Workspace
@@ -146,9 +182,9 @@ export default function StrategyLabPage() {
         <Strip
           icon={FlaskConical}
           title="Strategy Lab"
-          sub="Test strategies on real Deriv price history"
+          sub={markets.fromBroker ? `Test strategies on ${broker?.label}'s own price history` : "Test strategies on real Deriv price history"}
           stats={[
-            { label: "Market", value: marketLabel(view?.symbol ?? dataSymbol) },
+            { label: "Market", value: view?.symbol ?? label },
             { label: "Timeframe", value: timeframeLabel(view?.timeframe ?? timeframe) },
             {
               label: view?.trades ? "Return" : "Unseen-data return",
@@ -172,14 +208,17 @@ export default function StrategyLabPage() {
           />
           <FieldBox>
             <div className="grid grid-cols-2 gap-3">
-              <Field label="Market" className="col-span-2">
-                <select className={selectClass} value={dataSymbol} onChange={(e) => setDataSymbol(e.target.value)}>
-                  {DATA_SYMBOLS.map((d) => (
-                    <option key={d.value} value={d.value}>
-                      {d.label}
-                    </option>
-                  ))}
-                </select>
+              {state && state.brokers.length > 0 && (
+                <Field label="Account" className="col-span-2">
+                  <AccountSelect brokers={state.brokers} value={brokerId} onChange={setBrokerId} />
+                </Field>
+              )}
+              <Field
+                label="Market"
+                className="col-span-2"
+                hint={markets.fromBroker ? `${broker?.label}'s own markets and prices` : markets.loading ? "Loading this account's markets…" : broker && broker.kind !== "deriv" ? `${broker.label} can't list its markets here, so this uses Deriv's` : undefined}
+              >
+                <MarketSelect className={selectClass} value={market} options={markets.options} onChange={setMarket} />
               </Field>
               <Field label="Timeframe">
                 <select className={selectClass} value={timeframe} onChange={(e) => setTimeframe(Number(e.target.value))}>
@@ -284,9 +323,10 @@ export default function StrategyLabPage() {
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-sm font-semibold text-ivory">{view.title}</h2>
               <span className="text-xs text-muted-foreground">
-                {marketLabel(view.symbol)} {timeframeLabel(view.timeframe)} · {dateRange(view.range)} · $10,000 start
+                {view.symbol} {timeframeLabel(view.timeframe)} · {dateRange(view.range)} · $10,000 start
               </span>
             </div>
+            {view.range.prices?.note && <p className="mb-2 text-xs text-amber-300">{view.range.prices.note}</p>}
             <EquityChart points={view.equity.map((p) => ({ x: p.epoch * 1000, y: p.equity }))} height={260} />
             <div className="mt-1 truncate text-[11px] text-muted-foreground">{paramText(view.params)}</div>
           </Panel>
@@ -369,7 +409,7 @@ export default function StrategyLabPage() {
                   </dl>
                 </div>
                 <Button size="sm" variant={i === 0 ? "default" : "outline"} asChild onClick={(ev) => ev.stopPropagation()}>
-                  <Link href={deployHref(e.strategy_id, e.params, board.symbol, board.timeframe)}>
+                  <Link href={deployHref(e.strategy_id, e.params, board.market, board.timeframe)}>
                     <Plus /> Create bot
                   </Link>
                 </Button>

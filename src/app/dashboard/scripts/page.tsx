@@ -20,7 +20,7 @@ import type { BacktestResult } from "@/lib/strategies/backtest";
 import { SCRIPT_REFERENCE, SCRIPT_TEMPLATES, looksLikePine } from "@/lib/strategies/script-templates";
 import { AUTO_MULTIPLIER, DATA_SYMBOLS, TIMEFRAMES, timeframeLabel } from "@/lib/trading/symbols";
 import { genericSymbol } from "@/lib/trading/symbol-match";
-import { BrokerSymbolInput } from "@/components/app/broker-symbol";
+import { AccountSelect, BrokerSymbolInput, MarketSelect, carryMarket, useMarkets } from "@/components/app/broker-symbol";
 import type { PublicBroker } from "@/lib/trading/state";
 import { sanitizeTrail, type TrailConfig } from "@/lib/trading/trail";
 import { DEFAULT_TRAIL } from "@/lib/prefs";
@@ -33,7 +33,7 @@ interface CheckResult {
   has_on_alert?: boolean;
   has_on_bar?: boolean;
 }
-type TestResult = CheckResult & BacktestResult & { range: { from: number; to: number; bars: number } };
+type TestResult = CheckResult & BacktestResult & { range: { from: number; to: number; bars: number }; prices?: { source: "broker" | "deriv"; symbol: string; note: string | null } };
 
 const RISK_KEYS = new Set(["atr_mult", "rr"]);
 
@@ -46,7 +46,7 @@ export default function ScriptsPage() {
 }
 
 function ScriptStudio() {
-  const { state, refresh, prefs } = useDashboard();
+  const { state, refresh, prefs, scope } = useDashboard();
   const { toast } = useFeedback();
   const search = useSearchParams();
   const editingId = search.get("bot");
@@ -62,7 +62,15 @@ function ScriptStudio() {
   const [risk, setRisk] = useState<RiskValue>(riskValueOf(prefs.bot_defaults));
   // Protect profits, also shared: the test trails winners exactly as the bot will.
   const [trail, setTrail] = useState<TrailConfig | null>(prefs.bot_defaults.trail ? { ...DEFAULT_TRAIL } : null);
-  const [dataSymbol, setDataSymbol] = useState("R_75");
+  // The account whose markets and prices the page uses (the top bar's account, or the one chosen here).
+  const [brokerId, setBrokerId] = useState("");
+  const broker = state?.brokers.find((b) => b.id === brokerId);
+  const markets = useMarkets(broker);
+  // A Deriv code (R_75) for Deriv's list, or the account's own symbol (XAUUSDm) for a broker's list.
+  const [market, setMarket] = useState("R_75");
+  const option = markets.options.find((o) => o.value === market);
+  const dataSymbol = markets.fromBroker ? option?.data ?? null : market;
+  const lastOption = useRef(option);
   const [timeframe, setTimeframe] = useState(prefs.bot_defaults.timeframe);
   const [busy, setBusy] = useState<"check" | "test" | "deploy" | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -70,6 +78,21 @@ function ScriptStudio() {
   const [test, setTest] = useState<TestResult | null>(null);
   const loadedFor = useRef<string | null>(null);
   const [tab, setTab] = useState<"test" | "deploy">("test");
+
+  // Follow the account chosen in the top bar; with a whole group chosen, its first account.
+  const scopeAccount = scope?.account?.id ?? scope?.accounts[0]?.id ?? state?.brokers[0]?.id ?? "";
+  useEffect(() => {
+    if (!editingId && scopeAccount) setBrokerId(scopeAccount);
+  }, [scopeAccount, editingId]);
+
+  // A new list (another account): keep the same market under the new account's name (EURUSD → EURUSDm).
+  useEffect(() => {
+    if (markets.loading) return;
+    setMarket((m) => carryMarket(m, lastOption.current, markets.options));
+  }, [markets.options, markets.loading]);
+  useEffect(() => {
+    if (option) lastOption.current = option;
+  }, [option]);
 
   // Load the bot being edited once its data arrives.
   useEffect(() => {
@@ -81,14 +104,19 @@ function ScriptStudio() {
     setValues(Object.fromEntries(Object.entries(params).filter(([k]) => !RISK_KEYS.has(k))));
     setAtrMult(params.atr_mult ?? 2);
     setRr(params.rr ?? 2);
-    setDataSymbol(editing.data_symbol);
+    if (editing.broker_account_id) setBrokerId(editing.broker_account_id);
+    const onBroker = state?.brokers.find((b) => b.id === editing.broker_account_id);
+    setMarket(onBroker && onBroker.kind !== "deriv" ? editing.symbol : editing.data_symbol);
     setRisk(riskValueOf(editing));
     setTrail(editing.trail ?? null);
     setTimeframe(editing.timeframe);
     setCheck(null);
     setTest(null);
     setError(null);
-  }, [editing]);
+  }, [editing]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** What the test routes need to load this market's prices: the broker's own, or Deriv's. */
+  const marketBody = markets.fromBroker ? { broker_account_id: brokerId, symbol: market, data_symbol: dataSymbol ?? undefined } : { data_symbol: market };
 
   const isPine = useMemo(() => looksLikePine(code), [code]);
   const params = { ...values, atr_mult: atrMult, rr };
@@ -103,7 +131,7 @@ function ScriptStudio() {
     setBusy(kind);
     setError(null);
     try {
-      const body = { code, params, ...(kind === "test" ? { data_symbol: dataSymbol, timeframe, ...riskBody(risk), trail } : {}) };
+      const body = { code, params, ...(kind === "test" ? { ...marketBody, timeframe, ...riskBody(risk), trail } : {}) };
       const res = await api<CheckResult | TestResult>("/api/scripts/test", "POST", body);
       applyInputs(res.inputs);
       setCheck(res);
@@ -172,7 +200,16 @@ function ScriptStudio() {
 
   const disabled = busy !== null || isPine || !code.trim();
   const template = SCRIPT_TEMPLATES.find((t) => t.code === code);
-  const marketLabel = DATA_SYMBOLS.find((d) => d.value === dataSymbol)?.label ?? dataSymbol;
+  const marketLabel = option?.label ?? market;
+  const marketHint = markets.fromBroker
+    ? `${broker?.label}'s own markets and prices`
+    : markets.loading
+      ? "Loading this account's markets…"
+      : broker && broker.kind !== "deriv"
+        ? markets.error
+          ? `Couldn't load ${broker.label}'s markets (${markets.error}), so this shows Deriv's`
+          : `${broker.label} can't list its markets here, so tests use Deriv's prices`
+        : "Deriv's markets and prices";
 
   return (
     <Workspace
@@ -215,14 +252,11 @@ function ScriptStudio() {
             <>
               <FieldBox>
                 <div className="grid grid-cols-2 gap-3">
-                  <Field label="Market" className="col-span-2">
-                    <select className={selectClass} value={dataSymbol} onChange={(e) => setDataSymbol(e.target.value)}>
-                      {DATA_SYMBOLS.map((d) => (
-                        <option key={d.value} value={d.value}>
-                          {d.label}
-                        </option>
-                      ))}
-                    </select>
+                  <Field label="Account" className="col-span-2">
+                    <AccountSelect brokers={state.brokers} value={brokerId} onChange={setBrokerId} />
+                  </Field>
+                  <Field label="Market" className="col-span-2" hint={marketHint}>
+                    <MarketSelect className={selectClass} value={market} options={markets.options} onChange={setMarket} />
                   </Field>
                   <Field label="Timeframe">
                     <select className={selectClass} value={timeframe} onChange={(e) => setTimeframe(Number(e.target.value))}>
@@ -289,9 +323,14 @@ function ScriptStudio() {
               brokers={state.brokers}
               code={code}
               params={params}
+              brokerId={brokerId}
+              onBrokerId={setBrokerId}
+              market={market}
+              onMarket={setMarket}
+              markets={markets}
               dataSymbol={dataSymbol}
+              marketHint={marketHint}
               timeframe={timeframe}
-              onDataSymbol={setDataSymbol}
               onTimeframe={setTimeframe}
               risk={risk}
               onRisk={setRisk}
@@ -373,8 +412,8 @@ function ScriptStudio() {
         )}
       </Panel>
 
-      {check && <ScriptOutput check={check} test={test} dataSymbol={dataSymbol} timeframe={timeframe} />}
-      {/function\s+onAlert\s*\(/.test(code) && <AlertTester code={code} params={params} dataSymbol={dataSymbol} timeframe={timeframe} />}
+      {check && <ScriptOutput check={check} test={test} label={marketLabel} timeframe={timeframe} />}
+      {/function\s+onAlert\s*\(/.test(code) && <AlertTester code={code} params={params} market={marketBody} timeframe={timeframe} />}
     </Workspace>
   );
 }
@@ -455,8 +494,7 @@ function CodeEditor({ value, onChange, errorLine }: { value: string; onChange: (
   );
 }
 
-function ScriptOutput({ check, test, dataSymbol, timeframe }: { check: CheckResult; test: TestResult | null; dataSymbol: string; timeframe: number }) {
-  const label = DATA_SYMBOLS.find((d) => d.value === dataSymbol)?.label ?? dataSymbol;
+function ScriptOutput({ check, test, label, timeframe }: { check: CheckResult; test: TestResult | null; label: string; timeframe: number }) {
   return (
     <Panel title={test ? `Test results · ${label} ${timeframeLabel(timeframe)}` : "Check results"}>
       {test ? (
@@ -464,7 +502,9 @@ function ScriptOutput({ check, test, dataSymbol, timeframe }: { check: CheckResu
           <div className="text-xs text-muted-foreground">
             {new Date(test.range.from * 1000).toLocaleDateString()} → {new Date(test.range.to * 1000).toLocaleDateString()} · {test.range.bars} candles ·
             $10,000 start · costs included
+            {test.prices && ` · ${test.prices.source === "broker" ? `${test.prices.symbol} prices from your broker` : `Deriv's ${test.prices.symbol} prices`}`}
           </div>
+          {test.prices?.note && <p className="text-xs text-amber-300">{test.prices.note}</p>}
           <EquityChart points={test.equity.map((p) => ({ x: p.epoch * 1000, y: p.equity }))} height={240} />
           <MetricsGrid m={test.metrics} />
           {test.trades.length ? (
@@ -518,9 +558,14 @@ function DeployPanel({
   brokers,
   code,
   params,
+  brokerId,
+  onBrokerId,
+  market,
+  onMarket,
+  markets,
   dataSymbol,
+  marketHint,
   timeframe,
-  onDataSymbol,
   onTimeframe,
   risk,
   onRisk,
@@ -534,9 +579,15 @@ function DeployPanel({
   brokers: PublicBroker[];
   code: string;
   params: Record<string, number>;
-  dataSymbol: string;
+  brokerId: string;
+  onBrokerId: (id: string) => void;
+  market: string;
+  onMarket: (v: string) => void;
+  markets: ReturnType<typeof useMarkets>;
+  /** The Deriv market with the same prices, or null when Deriv doesn't have it. */
+  dataSymbol: string | null;
+  marketHint: string;
   timeframe: number;
-  onDataSymbol: (v: string) => void;
   onTimeframe: (v: number) => void;
   risk: RiskValue;
   onRisk: (r: RiskValue) => void;
@@ -551,8 +602,10 @@ function DeployPanel({
   const { confirm, toast } = useFeedback();
   const router = useRouter();
   const [name, setName] = useState("");
-  const [brokerId, setBrokerId] = useState(brokers.find((b) => b.is_demo)?.id ?? brokers[0]?.id ?? "");
   const broker = brokers.find((b) => b.id === brokerId);
+  // Only the broker's own prices exist for a market Deriv doesn't have (e.g. USTECm).
+  const brokerOnly = markets.fromBroker && !dataSymbol;
+  const marketLabel = markets.options.find((o) => o.value === market)?.label ?? market;
   const [mt5Symbol, setMt5Symbol] = useState("");
   const [priceSource, setPriceSource] = useState<"broker" | "deriv">("broker");
   const [multiplier, setMultiplier] = useState<number>(AUTO_MULTIPLIER);
@@ -590,7 +643,6 @@ function DeployPanel({
     onBusy(true);
     onError(null);
     try {
-      const marketLabel = DATA_SYMBOLS.find((d) => d.value === dataSymbol)?.label ?? dataSymbol;
       const bot = await api<Bot>("/api/bots", "POST", {
         name: name.trim() || `Script · ${marketLabel} ${timeframeLabel(timeframe)}`,
         source: "builtin",
@@ -598,13 +650,14 @@ function DeployPanel({
         script: code,
         strategy_params: params,
         broker_account_id: brokerId,
-        symbol: isMt5 ? mt5Symbol.trim() : dataSymbol,
-        data_symbol: dataSymbol,
+        symbol: isMt5 ? mt5Symbol.trim() : market,
+        // Deriv's same market for charts and the Deriv price feed; the broker's name when Deriv doesn't have it.
+        data_symbol: dataSymbol ?? market,
         timeframe,
         ...riskBody(risk),
         deriv_multiplier: multiplier,
         trail,
-        price_source: isMt5 ? priceSource : "deriv",
+        price_source: isMt5 ? (brokerOnly ? "broker" : priceSource) : "deriv",
         start: startNow,
       });
       await refresh();
@@ -622,14 +675,14 @@ function DeployPanel({
       <FieldBox>
         {/* The same market and timeframe as the Test tab, shown here so the bot is created on the one you mean. */}
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Market" className="col-span-2">
-            <select className={selectClass} value={dataSymbol} onChange={(e) => onDataSymbol(e.target.value)}>
-              {DATA_SYMBOLS.map((d) => (
-                <option key={d.value} value={d.value}>
-                  {d.label}
-                </option>
-              ))}
-            </select>
+          <Field label="Account" className="col-span-2">
+            <div className="flex items-center gap-2">
+              <AccountSelect brokers={brokers} value={brokerId} onChange={onBrokerId} />
+              <AccountKindBadge broker={broker} />
+            </div>
+          </Field>
+          <Field label="Market" className="col-span-2" hint={marketHint}>
+            <MarketSelect className={selectClass} value={market} options={markets.options} onChange={onMarket} />
           </Field>
           <Field label="Timeframe" className="col-span-2">
             <select className={selectClass} value={timeframe} onChange={(e) => onTimeframe(Number(e.target.value))}>
@@ -644,30 +697,18 @@ function DeployPanel({
         <Field label="Bot name">
           <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Vol 75 EMA cross" maxLength={60} />
         </Field>
-        <Field label="Account">
-          <div className="flex items-center gap-2">
-            <select className={selectClass} value={brokerId} onChange={(e) => setBrokerId(e.target.value)}>
-              {brokers.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {brokerOptionLabel(b)}
-                </option>
-              ))}
-            </select>
-            <AccountKindBadge broker={broker} />
-          </div>
-        </Field>
         {isMt5 && (
           <Field
             label="Price feed"
             hint={
-              priceSource === "broker"
-                ? `The script reads ${broker?.kind === "mt5" ? "this MT5 account's own candles (needs bridge EA v2)" : `${platform}'s own candles`}. Tests on the left use Deriv's history.`
-                : "The script reads Deriv's candles for the market chosen on the left."
+              brokerOnly || priceSource === "broker"
+                ? `The script reads ${broker?.kind === "mt5" ? "this MT5 account's own candles (needs bridge EA v2)" : `${platform}'s own candles`}.${markets.fromBroker ? " Tests use the same candles." : " Tests use Deriv's history."}`
+                : "The script reads Deriv's candles for the same market."
             }
           >
-            <select className={selectClass} value={priceSource} onChange={(e) => setPriceSource(e.target.value as "broker" | "deriv")}>
+            <select className={selectClass} value={brokerOnly ? "broker" : priceSource} onChange={(e) => setPriceSource(e.target.value as "broker" | "deriv")}>
               <option value="broker">{platform} prices (recommended)</option>
-              <option value="deriv">Deriv market data</option>
+              {!brokerOnly && <option value="deriv">Deriv market data</option>}
             </select>
           </Field>
         )}
@@ -678,7 +719,7 @@ function DeployPanel({
               brokerId={brokerId}
               value={mt5Symbol}
               onChange={(s) => setMt5Symbol(s)}
-              suggested={brokerSymbolFor(broker?.kind, dataSymbol) || genericSymbol(dataSymbol)}
+              suggested={markets.fromBroker ? market : brokerSymbolFor(broker?.kind, market) || genericSymbol(market)}
               placeholder={broker?.kind === "oanda" ? "e.g. EUR_USD" : broker?.kind === "binance" || broker?.kind === "bybit" ? "e.g. BTCUSDT" : "e.g. EURUSDm"}
               hint={SYMBOL_HINTS[broker?.kind ?? "mt5"]}
             />
@@ -687,11 +728,11 @@ function DeployPanel({
         <RiskField value={risk} onChange={onRisk} currency={broker?.currency} />
         <TrailField value={trail} onChange={onTrail} riskAmount={risk.mode === "amount" ? risk.amount : null} currency={broker?.currency} />
         {!isMt5 && (
-          <MultiplierField symbol={dataSymbol} value={multiplier} onChange={setMultiplier} />
+          <MultiplierField symbol={market} value={multiplier} onChange={setMultiplier} />
         )}
       </FieldBox>
         <p className="text-xs text-muted-foreground">
-          Trades {isMt5 ? mt5Symbol || `the ${platform} symbol` : DATA_SYMBOLS.find((d) => d.value === dataSymbol)?.label ?? dataSymbol} on{" "}
+          Trades {isMt5 ? mt5Symbol || `the ${platform} symbol` : marketLabel} on{" "}
           {timeframeLabel(timeframe)} candles (the same market and timeframe as the Test tab). Stops come from your script or the stop setting on the Test tab.
           If the script has onAlert, find its TradingView webhook on the bot&apos;s page.
         </p>
@@ -776,7 +817,7 @@ function ScriptBotRow({ bot, broker, active }: { bot: Bot; broker: PublicBroker 
   );
 }
 
-function AlertTester({ code, params, dataSymbol, timeframe }: { code: string; params: Record<string, number>; dataSymbol: string; timeframe: number }) {
+function AlertTester({ code, params, market, timeframe }: { code: string; params: Record<string, number>; market: Record<string, string | undefined>; timeframe: number }) {
   const [alertJson, setAlertJson] = useState('{ "action": "buy", "price": 0 }');
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{
@@ -795,7 +836,7 @@ function AlertTester({ code, params, dataSymbol, timeframe }: { code: string; pa
       } catch {
         throw new Error("The alert must be valid JSON, like { \"action\": \"buy\" }.");
       }
-      setResult(await api("/api/scripts/test", "POST", { code, params, data_symbol: dataSymbol, timeframe, alert }));
+      setResult(await api("/api/scripts/test", "POST", { code, params, ...market, timeframe, alert }));
     } catch (e) {
       setError((e as Error).message);
       setResult(null);

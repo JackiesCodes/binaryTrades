@@ -64,3 +64,23 @@ describe("reading MetaRPC's symbol list", () => {
     expect(namesIn(null)).toEqual([]);
   });
 });
+
+import { brokerMarketOptions } from "@/lib/trading/symbol-match";
+import { DATA_SYMBOLS } from "@/lib/trading/symbols";
+
+describe("the Market list for a broker account", () => {
+  it("lists the account's own names, usual markets first, and no Deriv-only markets", () => {
+    const opts = brokerMarketOptions(["XAUUSDm", "EURUSDm", "EURGBPm", "USTECm", "BTCUSDm"], DATA_SYMBOLS);
+    expect(opts.slice(0, 3).map((o) => [o.value, o.label, o.data])).toEqual([
+      ["EURUSDm", "EUR/USD · EURUSDm", "frxEURUSD"],
+      ["XAUUSDm", "Gold (XAU/USD) · XAUUSDm", "frxXAUUSD"],
+      ["BTCUSDm", "BTC/USD · BTCUSDm", "cryBTCUSD"],
+    ]);
+    expect(opts.slice(3).map((o) => o.value)).toEqual(["EURGBPm", "USTECm"]);
+    expect(opts.some((o) => /Volatility|Boom|Crash|Step/.test(o.label))).toBe(false);
+  });
+
+  it("keeps plain labels on a plain account", () => {
+    expect(brokerMarketOptions(["EURUSD"], DATA_SYMBOLS)[0]).toMatchObject({ value: "EURUSD", label: "EUR/USD", data: "frxEURUSD" });
+  });
+});

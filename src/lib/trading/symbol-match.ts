@@ -118,3 +118,34 @@ export function genericSymbol(dataSymbolOrName: string): string {
   const m = /^(frx|cry)(.+)$/.exec(dataSymbolOrName);
   return m ? m[2]! : dataSymbolOrName.trim();
 }
+
+/** One choice in a Market list: a broker symbol (or a Deriv code), with the Deriv market it matches, if any. */
+export interface MarketOption {
+  value: string;
+  label: string;
+  group: string;
+  /** The Deriv market with the same prices (frxXAUUSD for XAUUSDm), or null when Deriv doesn't have it. */
+  data: string | null;
+}
+
+export const OTHER_MARKETS = "More on this account";
+
+/**
+ * The Market list for a broker account: binaryTrades' usual markets under the account's own names first
+ * (Gold (XAU/USD) · XAUUSDm), then every other symbol the account has. Deriv-only markets (Volatility,
+ * Boom & Crash…) appear only if the account itself lists them.
+ */
+export function brokerMarketOptions(names: readonly string[], known: ReadonlyArray<{ value: string; label: string; group: string }>): MarketOption[] {
+  const used = new Set<string>();
+  const out: MarketOption[] = [];
+  for (const d of known) {
+    if (!/^(frx|cry)/.test(d.value)) continue;
+    const s = matchSymbol(genericSymbol(d.value), names).symbol;
+    if (!s || used.has(s)) continue;
+    used.add(s);
+    out.push({ value: s, label: symbolKey(s) === genericSymbol(d.value) ? d.label : `${d.label} · ${s}`, group: d.group, data: d.value });
+  }
+  const rest = names.filter((n) => !used.has(n)).sort((a, b) => a.localeCompare(b));
+  for (const n of rest) out.push({ value: n, label: n, group: OTHER_MARKETS, data: null });
+  return out;
+}

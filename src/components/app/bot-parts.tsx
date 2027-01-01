@@ -133,7 +133,7 @@ export function useBotActions(bot: Bot) {
 // ---------------------------------------------------------------------------
 
 export function BotForm({ brokers, onDone }: { brokers: PublicBroker[]; onDone: () => void }) {
-  const { refresh, prefs } = useDashboard();
+  const { refresh, prefs, scope } = useDashboard();
   const defaults = prefs.bot_defaults;
   const params = useSearchParams();
   const router = useRouter();
@@ -148,9 +148,13 @@ export function BotForm({ brokers, onDone }: { brokers: PublicBroker[]; onDone: 
 
   const [source, setSource] = useState<"builtin" | "tradingview">(presetStrategy || !params.get("tv") ? "builtin" : "tradingview");
   const [name, setName] = useState("");
-  const [brokerId, setBrokerId] = useState<string>(brokers[0]?.id ?? "");
+  // From the Strategy Lab's account, else the account chosen in the top bar.
+  const presetAccount = params.get("account");
+  const [brokerId, setBrokerId] = useState<string>(
+    (presetAccount && brokers.some((b) => b.id === presetAccount) ? presetAccount : null) ?? scope?.account?.id ?? brokers[0]?.id ?? "",
+  );
   const broker = brokers.find((b) => b.id === brokerId);
-  const [symbol, setSymbol] = useState(params.get("data_symbol") ?? "frxEURUSD");
+  const [symbol, setSymbol] = useState((presetAccount && params.get("symbol")) || params.get("data_symbol") || "frxEURUSD");
   const [dataSymbol, setDataSymbol] = useState(params.get("data_symbol") ?? "frxEURUSD");
   const [timeframe, setTimeframe] = useState(Number(params.get("timeframe") ?? defaults.timeframe));
   const [strategyId, setStrategyId] = useState(presetStrategy ?? STRATEGIES[0]!.id);
