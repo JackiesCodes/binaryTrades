@@ -1,12 +1,13 @@
 "use client";
 
 import { Suspense, useEffect, useRef, useState } from "react";
-import { InfoTip } from "@/components/app/info-tip";
 import { useSearchParams } from "next/navigation";
 import { Download, FlaskConical, PlugZap, RefreshCw, Trash2, Wallet } from "lucide-react";
 
+import { BrokerSymbolInput } from "@/components/app/broker-symbol";
 import { useDashboard } from "@/components/app/dashboard-context";
 import { useFeedback } from "@/components/app/feedback";
+import { InfoTip } from "@/components/app/info-tip";
 import { AccountName, BrokerStatusBadge, CopyRow, EmptyState, Field, PageSkeleton, Panel } from "@/components/app/widgets";
 import { AsideTitle, FieldBox, IconTile, KV, Strip, Switcher, Workspace } from "@/components/app/workspace";
 import { Button } from "@/components/ui/button";
@@ -215,13 +216,20 @@ function TestTrade({ broker }: { broker: PublicBroker }) {
         Opens one tiny <b className="text-foreground">buy</b> (the smallest size, stop and target 0.1% away), checks it at the broker, then closes it —
         a few seconds, a few cents of spread. Watch it appear and close in your MT5 app. Demo accounts only.
       </Intro>
-      <div className="flex gap-2">
-        <Input value={symbol} onChange={(e) => setSymbol(e.target.value)} placeholder="Symbol, e.g. EURUSDm" aria-label="Symbol to test with" className="h-10" autoComplete="off" />
-        <Button onClick={run} disabled={busy || symbol.trim().length < 2} className="h-10 shrink-0">
+      <div className="flex items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <BrokerSymbolInput
+            brokerId={broker.id}
+            value={symbol}
+            onChange={(v) => setSymbol(v)}
+            placeholder="Symbol, e.g. EURUSD"
+            hint="Any name works: it's matched to this account's own (EURUSD → EURUSDm on Exness)."
+          />
+        </div>
+        <Button onClick={run} disabled={busy || symbol.trim().length < 2} className="h-12 shrink-0">
           {busy ? "Testing…" : "Run test"}
         </Button>
       </div>
-      <p className="text-[11px] text-muted-foreground">Use the exact name from your MT5 Market Watch (on Exness often with an “m”, e.g. EURUSDm).</p>
       {error && <p className="text-xs text-loss">{error}</p>}
       {result && (
         <ol className="space-y-1 text-xs">

@@ -4,7 +4,7 @@ import { z } from "zod";
 import { withUser } from "@/lib/auth/users";
 import { ADAPTERS, type ApiBrokerKind } from "@/lib/brokers/api";
 import { jsonError, zodError } from "@/lib/http";
-import { apiCredentials, isApiBroker } from "@/lib/trading/engine";
+import { apiCredentials, isApiBroker, resolveBrokerSymbol } from "@/lib/trading/engine";
 import { forUser, log } from "@/lib/trading/store";
 
 export const dynamic = "force-dynamic";
@@ -30,8 +30,15 @@ export const POST = withUser<Ctx>(async (user, request, { params }) => {
 
   const api = ADAPTERS[broker.kind as ApiBrokerKind];
   const c = apiCredentials(broker);
-  const symbol = parsed.data.symbol;
   const steps: Step[] = [];
+  // Use the account's own name for the market: "XAUUSD" is "XAUUSDm" on Exness, other names on other brokers.
+  const match = await resolveBrokerSymbol(broker, parsed.data.symbol);
+  const symbol = match?.symbol ?? parsed.data.symbol;
+  if (match && !match.symbol && match.candidates.length) {
+    steps.push({ step: `Find ${parsed.data.symbol} on this account`, ok: false, ms: 0, detail: `Not found. Similar: ${match.candidates.slice(0, 6).join(", ")}` });
+    return NextResponse.json({ ok: false, steps });
+  }
+  if (match?.symbol && !match.exact) steps.push({ step: `Find ${parsed.data.symbol} on this account`, ok: true, ms: 0, detail: `It's called ${match.symbol} here` });
   const run = async <T,>(step: string, fn: () => Promise<T>, detail: (v: T) => string): Promise<T | null> => {
     const t0 = Date.now();
     try {
