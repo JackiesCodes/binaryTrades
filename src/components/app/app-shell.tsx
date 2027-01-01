@@ -428,19 +428,15 @@ function Profile() {
     .map((p: string) => p[0]!.toUpperCase())
     .join("");
   const ok = !error && Boolean(lastTick);
-  const { props, tip } = useHoverTip(`Account · ${ok ? "engine on" : "engine connecting"}`, "below");
+  // Avatar only, to save room: the name and engine status show on hover and in the dot's colour.
+  const status = ok ? `Engine on · ${timeAgo(lastTick)}` : "Engine connecting…";
+  const { props, tip } = useHoverTip(`${name} · ${status}`, "below");
   return (
-    <Link href="/dashboard/settings" aria-label={`Settings: ${name}`} className="flex shrink-0 items-center gap-2.5 rounded-xl pl-1 lg:pr-1" {...props}>
+    <Link href="/dashboard/settings" aria-label={`Settings: ${name}. ${status}`} className="flex shrink-0 items-center rounded-full" {...props}>
       {tip}
       <span className="relative flex h-9 w-9 items-center justify-center rounded-full bg-profit/15 text-sm font-semibold text-profit lg:h-10 lg:w-10">
         {initials || "·"}
         <span className={cn("absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full border-2 border-ink", ok ? "bg-profit" : "bg-amber-300")} aria-hidden />
-      </span>
-      <span className="hidden min-w-0 leading-tight xl:block">
-        <span className="block max-w-[140px] truncate text-sm font-semibold text-ivory">{name}</span>
-        <span className={cn("block text-[11px]", ok ? "text-muted-foreground" : "text-amber-300")}>
-          {ok ? `Engine on · ${timeAgo(lastTick)}` : "Engine connecting…"}
-        </span>
       </span>
     </Link>
   );
