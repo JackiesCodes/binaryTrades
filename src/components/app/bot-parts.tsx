@@ -7,7 +7,7 @@ import { Code2, LineChart, Radio } from "lucide-react";
 import { useDashboard } from "@/components/app/dashboard-context";
 import { DEFAULT_TRAIL } from "@/lib/prefs";
 import { useFeedback } from "@/components/app/feedback";
-import { CopyRow, Field, selectClass } from "@/components/app/widgets";
+import { CopyRow, Field, bookClass, selectClass } from "@/components/app/widgets";
 import { Switcher } from "@/components/app/workspace";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -233,9 +233,9 @@ export function BotForm({ brokers, onDone }: { brokers: PublicBroker[]; onDone: 
             : undefined
         }
       >
-        <select className={selectClass} value={brokerId} onChange={(e) => setBrokerId(e.target.value)}>
+        <select className={cn(selectClass, bookClass(broker?.is_demo))} value={brokerId} onChange={(e) => setBrokerId(e.target.value)}>
           {brokers.map((b) => (
-            <option key={b.id} value={b.id}>
+            <option key={b.id} value={b.id} className={bookClass(b.is_demo)}>
               {brokerOptionLabel(b, true)}
             </option>
           ))}

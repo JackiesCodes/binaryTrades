@@ -160,14 +160,10 @@ export const SYMBOL_HINTS: Record<string, string> = {
   bybit: "The USDT perpetual, e.g. BTCUSDT.",
 };
 
+/** An account's name for drop-downs. Real or demo shows in its colour (see bookClass), not in words. */
 export function brokerOptionLabel(b: { label: string; kind: string; is_demo: boolean }, withKind = false): string {
-  const name = b.label.toLowerCase();
-  const parts = [b.label];
   const kind = brokerKindName(b.kind);
-  if (withKind && !name.includes(kind.toLowerCase())) parts.push(kind);
-  const book = b.is_demo ? "Demo" : "Real";
-  if (!name.includes(book.toLowerCase())) parts.push(book);
-  return parts.join(" · ");
+  return withKind && !b.label.toLowerCase().includes(kind.toLowerCase()) ? `${b.label} · ${kind}` : b.label;
 }
 
 export function money(value: number | null | undefined, currency = "USD", signed = false): string {

@@ -149,8 +149,8 @@ export function TradePanel({
             <span className="text-[11px] font-medium text-[var(--mk-muted)]">Bot (its account and risk are used)</span>
             <select className={field} value={chosen?.bot.id ?? ""} onChange={(e) => setBotId(e.target.value)}>
               {ordered.map((b) => (
-                <option key={b.bot.id} value={b.bot.id}>
-                  {b.bot.name} · {b.isDemo ? "Demo" : "REAL"}
+                <option key={b.bot.id} value={b.bot.id} className={b.isDemo ? "text-[var(--mk-muted)]" : "font-semibold text-[var(--mk-up)]"}>
+                  {b.bot.name}
                   {b.bot.status === "running" ? "" : " (paused)"}
                 </option>
               ))}

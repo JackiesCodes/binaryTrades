@@ -5,7 +5,8 @@ import { CandlestickChart } from "lucide-react";
 
 import { useDashboard } from "@/components/app/dashboard-context";
 import { TradeDialog } from "@/components/app/trade-chart";
-import { EmptyState, PageSkeleton, Panel, selectClass } from "@/components/app/widgets";
+import { EmptyState, PageSkeleton, Panel, bookClass, selectClass } from "@/components/app/widgets";
+import { cn } from "@/lib/utils";
 import { AsideTitle, FieldBox, KV, PositionCard, Strip, Switcher, Workspace } from "@/components/app/workspace";
 import { Badge } from "@/components/ui/badge";
 import { money, pct, pnlClass, price } from "@/lib/client";
@@ -115,10 +116,10 @@ export default function TradesPage() {
             </label>
             <label className="grid gap-1.5">
               <span className="text-xs text-muted-foreground">Account</span>
-              <select className={selectClass} value={accountId} onChange={(e) => setAccountId(e.target.value)}>
+              <select className={cn(selectClass, bookClass(view === "demo"))} value={accountId} onChange={(e) => setAccountId(e.target.value)}>
                 <option value="all">All {view} accounts</option>
                 {accounts.map((b) => (
-                  <option key={b.id} value={b.id}>
+                  <option key={b.id} value={b.id} className={bookClass(b.is_demo)}>
                     {b.label}
                   </option>
                 ))}

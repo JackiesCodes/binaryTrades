@@ -34,7 +34,7 @@ import { useDashboard } from "@/components/app/dashboard-context";
 import { useFeedback } from "@/components/app/feedback";
 import { useKillSwitch } from "@/components/app/kill-switch";
 import { NotificationsPanel } from "@/components/app/notifications-panel";
-import { AccountName, PageSkeleton, Panel, selectClass } from "@/components/app/widgets";
+import { AccountName, PageSkeleton, Panel, bookClass, selectClass } from "@/components/app/widgets";
 import { ThemeSwitcher } from "@/components/theme";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -314,7 +314,7 @@ function Pick<T extends string | number>({
   className,
 }: {
   value: T;
-  options: Array<{ value: T; label: string }>;
+  options: Array<{ value: T; label: string; className?: string }>;
   onChange: (v: T) => void;
   label: string;
   disabled?: boolean;
@@ -332,7 +332,7 @@ function Pick<T extends string | number>({
       }}
     >
       {options.map((o) => (
-        <option key={String(o.value)} value={String(o.value)}>
+        <option key={String(o.value)} value={String(o.value)} className={o.className}>
           {o.label}
         </option>
       ))}
@@ -741,9 +741,9 @@ function AppearanceSection() {
   };
   const openOptions = [
     { value: "last", label: "The last one I chose" },
-    { value: "real", label: "All real accounts" },
-    { value: "demo", label: "All demo accounts" },
-    ...state!.brokers.map((b) => ({ value: b.id, label: `${b.label} (${b.is_demo ? "demo" : "real"})` })),
+    { value: "real", label: "All real accounts", className: bookClass(false) },
+    { value: "demo", label: "All demo accounts", className: bookClass(true) },
+    ...state!.brokers.map((b) => ({ value: b.id, label: b.label, className: bookClass(b.is_demo) })),
   ];
   return (
     <>

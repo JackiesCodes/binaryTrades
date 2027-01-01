@@ -13,7 +13,7 @@ import { TradingHoursField } from "@/components/app/trading-hours-field";
 import { TrailField } from "@/components/app/trail-field";
 import { useDashboard } from "@/components/app/dashboard-context";
 import { TradeChart, TradeDialog } from "@/components/app/trade-chart";
-import { EmptyState, PageSkeleton, Panel, selectClass } from "@/components/app/widgets";
+import { EmptyState, PageSkeleton, Panel, bookClass, selectClass } from "@/components/app/widgets";
 import { AsideTitle, FieldBox, KV, PositionCard, RangePills, Strip, Switcher, Workspace } from "@/components/app/workspace";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -193,10 +193,19 @@ function BotView({ bot }: { bot: Bot }) {
                   <span className="text-xs text-muted-foreground">
                     Account{s.open.length ? " · close its positions to change" : ""}
                   </span>
-                  <select className={selectClass} value={account} onChange={(e) => setAccount(e.target.value)} disabled={s.open.length > 0}>
-                    {!bot.broker_account_id && <option value="">Choose account…</option>}
+                  <select
+                    className={cn(selectClass, bookClass(state.brokers.find((b) => b.id === account)?.is_demo))}
+                    value={account}
+                    onChange={(e) => setAccount(e.target.value)}
+                    disabled={s.open.length > 0}
+                  >
+                    {!bot.broker_account_id && (
+                      <option value="" className="text-ivory">
+                        Choose account…
+                      </option>
+                    )}
                     {state.brokers.map((b) => (
-                      <option key={b.id} value={b.id}>
+                      <option key={b.id} value={b.id} className={bookClass(b.is_demo)}>
                         {brokerOptionLabel(b)}
                       </option>
                     ))}

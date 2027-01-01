@@ -4,7 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Check, Loader2 } from "lucide-react";
 
 import { Input } from "@/components/ui/input";
-import { selectClass } from "@/components/app/widgets";
+import { bookClass, selectClass } from "@/components/app/widgets";
 import { api, brokerOptionLabel } from "@/lib/client";
 import { DATA_SYMBOLS } from "@/lib/trading/symbols";
 import { brokerMarketOptions, matchSymbol, type MarketOption } from "@/lib/trading/symbol-match";
@@ -213,10 +213,10 @@ export function MarketSelect({ value, options, onChange, className }: { value: s
 /** Pick the account whose markets and prices to use. */
 export function AccountSelect({ brokers, value, onChange }: { brokers: Array<{ id: string; label: string; kind: string; is_demo: boolean }>; value: string; onChange: (id: string) => void }) {
   return (
-    <select className={selectClass} value={value} onChange={(e) => onChange(e.target.value)}>
-      {!brokers.some((b) => b.id === value) && <option value="">Deriv market data (no account)</option>}
+    <select className={cn(selectClass, bookClass(brokers.find((b) => b.id === value)?.is_demo))} value={value} onChange={(e) => onChange(e.target.value)}>
+      {!brokers.some((b) => b.id === value) && <option value="" className="text-ivory">Deriv market data (no account)</option>}
       {brokers.map((b) => (
-        <option key={b.id} value={b.id}>
+        <option key={b.id} value={b.id} className={bookClass(b.is_demo)}>
           {brokerOptionLabel(b)}
         </option>
       ))}
