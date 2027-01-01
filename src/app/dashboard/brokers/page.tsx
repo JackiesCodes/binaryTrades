@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useEffect, useRef, useState } from "react";
+import { InfoTip } from "@/components/app/info-tip";
 import { useSearchParams } from "next/navigation";
 import { Download, FlaskConical, PlugZap, RefreshCw, Trash2, Wallet } from "lucide-react";
 
@@ -210,10 +211,10 @@ function TestTrade({ broker }: { broker: PublicBroker }) {
   }
   return (
     <div className="mt-3 space-y-2 rounded-xl bg-black/30 p-3">
-      <p className="text-xs text-muted-foreground">
+      <Intro summary="One tiny buy, opened and closed in a few seconds. Demo accounts only.">
         Opens one tiny <b className="text-foreground">buy</b> (the smallest size, stop and target 0.1% away), checks it at the broker, then closes it —
         a few seconds, a few cents of spread. Watch it appear and close in your MT5 app. Demo accounts only.
-      </p>
+      </Intro>
       <div className="flex gap-2">
         <Input value={symbol} onChange={(e) => setSymbol(e.target.value)} placeholder="Symbol, e.g. EURUSDm" aria-label="Symbol to test with" className="h-10" autoComplete="off" />
         <Button onClick={run} disabled={busy || symbol.trim().length < 2} className="h-10 shrink-0">
@@ -369,11 +370,11 @@ function MetaRpcConnect() {
         : null;
   return (
     <div className="space-y-3">
-      <p className="text-sm text-muted-foreground">
+      <Intro summary=<>MT5 in the cloud, no PC or VPS. MetaRPC bills about <b className="text-foreground">$4 per terminal per month</b>.</>>
         Your MT5 account runs in the cloud at <b className="text-foreground">MetaRPC</b> (mrpc.pro): bots open trades on binaryTrades and the same
         trade opens in your MT5 at once — on your phone&apos;s MT5 app too. No PC or VPS. Works with any MT5 broker (Exness, Deriv MT5, ...). MetaRPC
         bills about <b className="text-foreground">$4 per terminal per month</b> from its prepaid balance.
-      </p>
+      </Intro>
       <Steps>
         <li>
           In MetaRPC open <b className="text-foreground">Terminals</b> and connect your MT5 account (login, trading password, server). Wait until it shows
@@ -414,11 +415,11 @@ function MetaApiConnect() {
       : null;
   return (
     <div className="space-y-3">
-      <p className="text-sm text-muted-foreground">
+      <Intro summary="MT5 in the cloud, nothing to install.">
         Your MT5 account runs in the cloud through <b className="text-foreground">MetaApi</b>: bots open trades on binaryTrades and the same trade
         opens in your MT5 at once — on your phone&apos;s MT5 app too. Nothing to install, no PC or VPS to keep on. Works with any MT5 broker (Exness,
         Deriv MT5, IC Markets, ...).
-      </p>
+      </Intro>
       <Steps>
         <li>
           Find your MT5 <b className="text-foreground">login</b>, <b className="text-foreground">password</b> (the trading one, not the investor one)
@@ -457,10 +458,10 @@ function CTraderConnect() {
   const options = useBrokerOptions();
   return (
     <div className="space-y-3">
-      <p className="text-sm text-muted-foreground">
+      <Intro summary="Sign in at cTrader and tick the accounts to add.">
         Works with every cTrader broker (IC Markets, Pepperstone, FxPro, Fusion, ...). Sign in at cTrader, tick the accounts binaryTrades may
         trade, and you&apos;re back here — no keys or passwords to copy.
-      </p>
+      </Intro>
       {options && !options.ctrader ? (
         <p className="rounded-lg bg-amber-300/10 px-3 py-2 text-xs text-amber-300">
           cTrader isn&apos;t switched on for this site yet. The site owner registers an app at openapi.ctrader.com and adds its client ID and
@@ -484,7 +485,9 @@ function OandaConnect() {
   const [token, setToken] = useState("");
   return (
     <div className="space-y-3">
-      <p className="text-sm text-muted-foreground">Forex, gold and indices on OANDA, sized in units from your risk, with stop-loss and take-profit on every trade.</p>
+      <Intro summary="Forex, gold and indices on OANDA.">
+        Forex, gold and indices on OANDA, sized in units from your risk, with stop-loss and take-profit on every trade.
+      </Intro>
       <EnvSwitch value={env} onChange={setEnv} options={[{ value: "practice", label: "Practice (demo)" }, { value: "live", label: "Live" }]} />
       <Steps>
         <li>
@@ -511,10 +514,10 @@ function TradeLockerConnect() {
   const [server, setServer] = useState("");
   return (
     <div className="space-y-3">
-      <p className="text-sm text-muted-foreground">
+      <Intro summary="For brokers and prop firms on TradeLocker.">
         For brokers and prop firms on TradeLocker. Use the same login as the TradeLocker web app; it is stored encrypted, so binaryTrades can stay
         signed in.
-      </p>
+      </Intro>
       <EnvSwitch value={env} onChange={setEnv} options={[{ value: "demo", label: "Demo" }, { value: "live", label: "Live" }]} />
       <FieldBox>
         <Input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="TradeLocker email" autoComplete="off" aria-label="TradeLocker email" />
@@ -546,10 +549,10 @@ function CryptoConnect({ kind }: { kind: "binance" | "bybit" }) {
       : [{ value: "demo", label: "Demo trading" }, { value: "live", label: "Live" }];
   return (
     <div className="space-y-3">
-      <p className="text-sm text-muted-foreground">
+      <Intro summary={kind === "binance" ? "USDⓈ-M futures, one-way mode." : "USDT perpetuals, one-way mode."}>
         {kind === "binance" ? "USDⓈ-M futures (BTCUSDT, ETHUSDT, ...)" : "USDT perpetuals (BTCUSDT, ETHUSDT, ...)"}, one-way mode. The stop and
         target are placed at {name} with every trade, so they hold even if binaryTrades is offline.
-      </p>
+      </Intro>
       <EnvSwitch value={env} onChange={setEnv} options={envs} />
       <Steps>
         <li>
@@ -597,10 +600,10 @@ function ExnessConnect({ onCreated }: { onCreated: (b: { key: string; label: str
 
   return (
     <div className="space-y-3">
-      <p className="text-sm text-muted-foreground">
+      <Intro summary="Runs through a small EA in your MT5 terminal.">
         Exness trades through MetaTrader 5. You run the small <b className="text-foreground">binaryTrades Bridge</b> EA in your MT5 terminal; it
         executes the orders and reports positions back here. Works with any MT5 broker (Deriv MT5 too).
-      </p>
+      </Intro>
       <FieldBox>
         <Field label="Account name">
           <Input value={label} onChange={(e) => setLabel(e.target.value)} />
@@ -681,10 +684,10 @@ function DerivConnect() {
 
   return (
     <div className="space-y-3">
-      <p className="text-sm text-muted-foreground">
+      <Intro summary="Deriv forex, gold, crypto and synthetic indices.">
         Trades Deriv forex, gold, crypto and Volatility indices as <b className="text-foreground">Multiplier</b> contracts, with stop-loss
         and take-profit set on every trade.
-      </p>
+      </Intro>
       <ol className="list-decimal space-y-1 pl-5 text-sm text-muted-foreground">
         <li>
           Sign in at <b className="text-foreground">developers.deriv.com</b> with your Deriv login and register an app — copy its{" "}
@@ -712,5 +715,15 @@ function DerivConnect() {
         <PlugZap /> {busy ? "Checking…" : "Connect"}
       </Button>
     </div>
+  );
+}
+
+/** A one-line summary with the full explanation behind an ⓘ. */
+function Intro({ summary, children }: { summary: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <p className="flex items-start gap-1 text-sm text-muted-foreground">
+      <span className="min-w-0">{summary}</span>
+      <InfoTip label="this connection">{children}</InfoTip>
+    </p>
   );
 }

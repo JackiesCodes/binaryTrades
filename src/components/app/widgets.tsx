@@ -12,14 +12,18 @@ import type { BacktestMetrics } from "@/lib/strategies/backtest";
 import type { PublicBroker } from "@/lib/trading/state";
 import type { Bot, Trade } from "@/lib/trading/types";
 import { cn } from "@/lib/utils";
+import { InfoTip } from "@/components/app/info-tip";
 
 export function Panel({
   title,
+  info,
   action,
   className,
   children,
 }: {
   title?: React.ReactNode;
+  /** An explanation of the panel, behind an ⓘ next to its title. */
+  info?: React.ReactNode;
   action?: React.ReactNode;
   className?: string;
   children: React.ReactNode;
@@ -28,7 +32,12 @@ export function Panel({
     <section className={cn("min-w-0 rounded-[18px] bg-panel p-4 sm:p-5", className)}>
       {(title || action) && (
         <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-          {title && <h2 className="text-sm font-semibold text-ivory">{title}</h2>}
+          {title && (
+            <h2 className="flex items-center gap-1 text-sm font-semibold text-ivory">
+              {title}
+              {info && <InfoTip label={typeof title === "string" ? title : "this section"}>{info}</InfoTip>}
+            </h2>
+          )}
           {action}
         </div>
       )}
@@ -410,19 +419,26 @@ export function PositionsTable({
 export function Field({
   label,
   hint,
+  note,
   children,
   className,
 }: {
   label: string;
+  /** An explanation, behind an ⓘ next to the label. */
   hint?: React.ReactNode;
+  /** Always on show under the field: safety notes, warnings, errors, status, links. */
+  note?: React.ReactNode;
   children: React.ReactNode;
   className?: string;
 }) {
   return (
     <label className={cn("block space-y-1.5", className)}>
-      <span className="text-xs font-medium text-muted-foreground">{label}</span>
+      <span className="flex items-center gap-1 text-xs font-medium text-muted-foreground">
+        {label}
+        {hint && <InfoTip label={label}>{hint}</InfoTip>}
+      </span>
       {children}
-      {hint && <span className="block text-xs text-muted-foreground">{hint}</span>}
+      {note && <span className="block text-xs text-muted-foreground">{note}</span>}
     </label>
   );
 }

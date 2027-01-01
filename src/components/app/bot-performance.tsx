@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 
+import { InfoTip } from "@/components/app/info-tip";
 import { EmptyState, Panel } from "@/components/app/widgets";
 import { RangePills, Spark } from "@/components/app/workspace";
 import { api, money, pnlClass } from "@/lib/client";
@@ -129,8 +130,9 @@ export function BotPerformance({ botId, currency, closedCount }: { botId: string
             <div className="grid gap-3 border-t border-white/[0.06] pt-3 lg:grid-cols-[3fr_1fr]">
               <PnlBars title="By hour opened (your time)" buckets={when.hours} labels={HOUR_LABELS} tick={(i) => i % 6 === 0} fmt={(n) => m(n)} />
               <PnlBars title="By weekday" buckets={DAY_ORDER.map((d) => when.days[d]!)} labels={DAY_LABELS} tick={() => true} fmt={(n) => m(n)} />
-              <p className="text-[11px] text-muted-foreground lg:col-span-2">
-                Losing hours or days? Limit the bot to its better ones under Settings → Only trade during set hours.
+              <p className="flex items-center gap-1 text-[11px] text-muted-foreground lg:col-span-2">
+                Losing hours or days?
+                <InfoTip label="trading hours">Limit the bot to its better ones under Settings → Only trade during set hours.</InfoTip>
               </p>
             </div>
           )}

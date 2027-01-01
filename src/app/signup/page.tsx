@@ -58,7 +58,7 @@ export default function SignupPage() {
         <Field label="Email">
           <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required />
         </Field>
-        <Field label="Password" hint={tooShort ? <span className="text-gold">At least 10 characters.</span> : "At least 10 characters. A few random words work well."}>
+        <Field label="Password" hint="At least 10 characters. A few random words work well." note={tooShort ? <span className="text-gold">At least 10 characters.</span> : undefined}>
           <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" required aria-invalid={tooShort} />
         </Field>
         <label className="flex items-start gap-2.5 text-sm text-muted-foreground">

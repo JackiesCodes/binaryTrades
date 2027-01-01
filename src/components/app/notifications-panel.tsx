@@ -196,11 +196,8 @@ export function NotificationsPanel() {
           <BellRing className="h-4 w-4" /> Notifications
         </span>
       }
+      info="Get a notification on this phone or computer when a price alert is reached, a bot opens or closes a trade, or something needs your attention, even when binaryTrades isn't open."
     >
-      <p className="mb-3 text-sm text-muted-foreground">
-        Get a notification on this phone or computer when a price alert is reached, a bot opens or closes a trade, or something needs your
-        attention, even when binaryTrades isn&apos;t open.
-      </p>
 
       {!info || support === "checking" ? (
         <div className="h-11 animate-pulse rounded-xl bg-white/[0.04]" />

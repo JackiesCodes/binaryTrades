@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { InfoTip } from "@/components/app/info-tip";
 import { Settings2, ShieldCheck } from "lucide-react";
 
 import { useDashboard } from "@/components/app/dashboard-context";
@@ -67,13 +68,8 @@ export default function RiskPage() {
       }
       aside={
         <>
-          <ExposureAside running={running} open={openTrades.length} atRisk={atRisk} unrealised={unrealised} />
+          <ExposureAside running={running} open={openTrades.length} atRisk={atRisk} unrealised={unrealised} perAccount={prefs.per_account_limits} />
           <div className="h-px bg-white/[0.06]" />
-          <p className="text-xs text-muted-foreground">
-            {prefs.per_account_limits
-              ? "Each account also has its own daily loss and drawdown limit (Settings → Risk Guard)."
-              : "Limits apply to real and demo accounts separately. Bots pause automatically when one is hit."}
-          </p>
           <Button asChild variant="outline" className="h-12 w-full text-[15px] font-bold">
             <Link href="/dashboard/settings?s=risk">
               <Settings2 /> Change limits in Settings
@@ -94,8 +90,10 @@ export default function RiskPage() {
           return (
             <section key={f.key} className="grid gap-3 rounded-[18px] bg-panel p-4 sm:grid-cols-[minmax(0,1fr)_150px] sm:items-center sm:gap-6 sm:px-5">
               <div className="min-w-0">
-                <div className="font-bold text-ivory">{f.label}</div>
-                <p className="text-xs text-muted-foreground">{f.hint}</p>
+                <div className="flex items-center gap-1 font-bold text-ivory">
+                  {f.label}
+                  <InfoTip label={f.label}>{f.hint}</InfoTip>
+                </div>
                 {u && (
                   <>
                     <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/[0.07]">
@@ -119,10 +117,22 @@ export default function RiskPage() {
   );
 }
 
-function ExposureAside({ running, open, atRisk, unrealised }: { running: number; open: number; atRisk: number; unrealised: number }) {
+function ExposureAside({ running, open, atRisk, unrealised, perAccount }: { running: number; open: number; atRisk: number; unrealised: number; perAccount: boolean }) {
   return (
     <>
-      <AsideTitle icon={ShieldCheck}>Right now</AsideTitle>
+      <AsideTitle
+        icon={ShieldCheck}
+        info={
+          <>
+            {perAccount
+              ? "Each account also has its own daily loss and drawdown limit (Settings → Risk Guard). "
+              : "Limits apply to real and demo accounts separately. Bots pause automatically when one is hit. "}
+            To stop one bot and close its trades, use Stop on that bot. The kill switch for everything is in Settings → Risk Guard.
+          </>
+        }
+      >
+        Right now
+      </AsideTitle>
       <KV
         rows={[
           ["Running bots", String(running)],
@@ -131,7 +141,6 @@ function ExposureAside({ running, open, atRisk, unrealised }: { running: number;
           ["Unrealised P&L", money(unrealised, "USD", true), unrealised > 0 ? "text-profit" : unrealised < 0 ? "text-loss" : undefined],
         ]}
       />
-      <p className="text-xs text-muted-foreground">To stop one bot and close its trades, use Stop on that bot. The kill switch for everything is in Settings → Risk Guard.</p>
     </>
   );
 }

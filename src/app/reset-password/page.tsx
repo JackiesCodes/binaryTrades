@@ -57,7 +57,7 @@ function ResetForm() {
         <Field label="New password" hint="At least 10 characters.">
           <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" autoFocus required />
         </Field>
-        <Field label="Confirm new password" hint={confirm && confirm !== password ? <span className="text-loss">Passwords don&apos;t match.</span> : undefined}>
+        <Field label="Confirm new password" note={confirm && confirm !== password ? <span className="text-loss">Passwords don&apos;t match.</span> : undefined}>
           <Input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="new-password" required />
         </Field>
         {error && (

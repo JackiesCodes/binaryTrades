@@ -44,6 +44,7 @@ import { devicePrefs, setDevicePrefs, type DevicePrefs } from "@/lib/device-pref
 import type { PrefsPatch, UserPrefs } from "@/lib/prefs";
 import { TIMEFRAMES } from "@/lib/trading/symbols";
 import { cn } from "@/lib/utils";
+import { InfoTip } from "@/components/app/info-tip";
 
 type SectionId = "profile" | "security" | "risk" | "bots" | "brokers" | "alerts" | "appearance" | "privacy";
 
@@ -261,12 +262,16 @@ function Row({
   icon: Icon,
   title,
   about,
+  note,
   children,
   className,
 }: {
   icon: typeof UserRound;
   title: React.ReactNode;
+  /** What the setting does, behind an ⓘ next to the title. */
   about?: React.ReactNode;
+  /** Always on show: status, safety, why it can't be used. */
+  note?: React.ReactNode;
   children?: React.ReactNode;
   className?: string;
 }) {
@@ -277,8 +282,11 @@ function Row({
           <Icon className="h-4 w-4" />
         </span>
         <div className="min-w-0">
-          <div className="text-sm font-semibold text-ivory">{title}</div>
-          {about && <div className="text-xs leading-relaxed text-muted-foreground">{about}</div>}
+          <div className="flex items-center gap-1 text-sm font-semibold text-ivory">
+            {title}
+            {about && <InfoTip label={typeof title === "string" ? title : "this setting"}>{about}</InfoTip>}
+          </div>
+          {note && <div className="text-xs leading-relaxed text-muted-foreground">{note}</div>}
         </div>
       </div>
       {children && <div className="shrink-0 pl-12 sm:pl-0">{children}</div>}
@@ -421,12 +429,9 @@ function SecuritySection() {
         <Row
           icon={Mail}
           title="Email me on a new sign-in"
-          about={
-            canEmail
-              ? "When your account is signed in on a phone or browser it hasn't been signed in on before."
-              : !profile.email_enabled
-                ? "Email isn't set up on binaryTrades yet, so this can't be sent."
-                : "Confirm your email first (Profile) to get these."
+          about="When your account is signed in on a phone or browser it hasn't been signed in on before."
+          note={
+            canEmail ? undefined : !profile.email_enabled ? "Email isn't set up on binaryTrades yet, so this can't be sent." : "Confirm your email first (Profile) to get these."
           }
         >
           <Toggle label="Email me on a new sign-in" on={prefs.signin_alert} disabled={busy} onChange={(on) => save({ signin_alert: on }, on ? "You'll get an email on new sign-ins" : "Sign-in emails off")} />
@@ -496,15 +501,19 @@ function RiskSection() {
 
   return (
     <>
-      <p className="text-sm text-muted-foreground">
-        Checked before every order; bots pause when a limit is reached. Today&apos;s numbers against these limits are on the{" "}
-        <Link href="/dashboard/risk" className="font-semibold text-profit hover:underline">
-          Risk Guard page
-        </Link>
-        .
-      </p>
       <form onSubmit={saveLimits}>
-        <Panel title="Limits">
+        <Panel
+          title="Limits"
+          info={
+            <>
+              Checked before every order; bots pause when a limit is reached. Today&apos;s numbers against these limits are on the{" "}
+              <Link href="/dashboard/risk" className="font-semibold text-profit hover:underline">
+                Risk Guard page
+              </Link>
+              .
+            </>
+          }
+        >
           {LIMIT_FIELDS.map((f) => (
             <Row key={f.key} icon={f.icon} title={f.label} about={f.about}>
               <div className="relative sm:w-36">
@@ -524,7 +533,7 @@ function RiskSection() {
           <Row
             icon={UserRound}
             title="Limits per account"
-            about="Give each account its own daily loss and drawdown, instead of one for all real and one for all demo. Reaching one pauses only that account's bots."
+            about="Give each account its own daily loss and drawdown, instead of one for all real and one for all demo. Reaching one pauses only that account's bots. In the boxes: empty = uses the limit above, 0 = no limit for that account."
           >
             <Toggle
               label="Limits per account"
@@ -568,7 +577,6 @@ function RiskSection() {
                   ))}
                 </ul>
               )}
-              <p className="mt-2 text-xs text-muted-foreground">Empty = uses the limit above. 0 = no limit for that account.</p>
             </div>
           )}
           <div className="mt-4 flex justify-end">
@@ -582,7 +590,7 @@ function RiskSection() {
         <Row
           icon={Octagon}
           title={kill.on ? "Kill switch is ON" : "Kill switch"}
-          about={
+          note={
             kill.on
               ? "No new trades are placed. Releasing it doesn't restart bots: start each one again from Bots."
               : "Emergency stop: pauses every bot and closes every open position on all your accounts."
@@ -605,8 +613,7 @@ function BotDefaultsSection() {
   const riskDirty = JSON.stringify(riskBody(risk)) !== JSON.stringify({ risk_percent: d.risk_percent, risk_amount: d.risk_amount });
   return (
     <>
-      <p className="text-sm text-muted-foreground">What a new bot starts with. You can still change everything when you create one; bots you already have don&apos;t change.</p>
-      <Panel title="New bots">
+      <Panel title="New bots" info="What a new bot starts with. You can still change everything when you create one; bots you already have don't change.">
         <Row icon={Clock} title="Timeframe" about="Candle size new bots trade on.">
           <Pick
             label="Default timeframe"
@@ -668,7 +675,7 @@ function BrokersSection() {
             title={
               <AccountName broker={b} />
             }
-            about={`${brokerKindName(b.kind)} · ${money(b.equity, b.currency || "USD")} · ${b.status === "connected" ? `updated ${timeAgo(b.last_sync_at)}` : b.status === "waiting" ? "waiting to connect" : "not answering"}`}
+            note={`${brokerKindName(b.kind)} · ${money(b.equity, b.currency || "USD")} · ${b.status === "connected" ? `updated ${timeAgo(b.last_sync_at)}` : b.status === "waiting" ? "waiting to connect" : "not answering"}`}
           >
             <span className={cn("text-xs font-semibold", b.status === "connected" ? "text-profit" : b.status === "error" ? "text-loss" : "text-gold")}>
               {b.status === "connected" ? "Connected" : b.status === "error" ? "Problem" : "Waiting"}
@@ -693,15 +700,8 @@ function AlertsSection() {
         <Row
           icon={Mail}
           title="Also by email"
-          about={
-            !profile
-              ? "…"
-              : canEmail
-                ? `Problems, broker disconnections, the daily summary and the weekly report, also to ${profile.email}. For when your phone is off.`
-                : !profile.email_enabled
-                  ? "Email isn't set up on binaryTrades yet."
-                  : "Confirm your email first (Profile)."
-          }
+          about={profile?.email ? `Problems, broker disconnections, the daily summary and the weekly report, also to ${profile.email}. For when your phone is off.` : undefined}
+          note={!profile || canEmail ? undefined : !profile.email_enabled ? "Email isn't set up on binaryTrades yet." : "Confirm your email first (Profile)."}
         >
           <Toggle label="Also by email" on={prefs.email_alerts} disabled={busy || !canEmail} onChange={(on) => save({ email_alerts: on }, on ? "Email copies on" : "Email copies off")} />
         </Row>
@@ -747,8 +747,7 @@ function AppearanceSection() {
   ];
   return (
     <>
-      <Panel title="Theme">
-        <p className="mb-3 text-sm text-muted-foreground">On this device. System follows your phone or computer.</p>
+      <Panel title="Theme" info="On this device. System follows your phone or computer.">
         <ThemeSwitcher className="max-w-md" />
       </Panel>
       <Panel title="Dashboard">

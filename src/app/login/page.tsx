@@ -68,7 +68,7 @@ function LoginForm() {
         )}
         <Field
           label="Password"
-          hint={
+          note={
             <Link href="/forgot-password" className="hover:text-foreground">
               Forgot your password?
             </Link>

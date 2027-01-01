@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { InfoTip } from "@/components/app/info-tip";
 import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, ArrowLeft, Check, Plus, ShieldCheck, Wallet } from "lucide-react";
 
@@ -174,11 +175,6 @@ export default function OverviewPage() {
               ["Kill switch", settings.kill_switch ? "ON" : "Off", settings.kill_switch ? "text-loss" : "text-profit"],
             ]}
           />
-          {inTrades > 0.005 && (
-            <p className="text-xs text-muted-foreground">
-              Equity = balance {money(balance)} + {money(inTrades)} in open trades.
-            </p>
-          )}
           {attention.length > 0 && (
             <Link href="/dashboard/brokers" className="flex items-start gap-2 rounded-xl bg-amber-400/10 p-3 text-xs text-amber-300">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
@@ -202,11 +198,19 @@ export default function OverviewPage() {
 
       <Panel>
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold text-ivory">{focused ? "Balance" : "Equity"}</h2>
+          <h2 className="flex items-center gap-1 text-sm font-semibold text-ivory">
+            {focused ? "Balance" : "Equity"}
+            <InfoTip label={focused ? "Balance" : "Equity"}>
+              {focused
+                ? "From this account's closed trades over the last 30 days."
+                : inTrades > 0.005
+                  ? `Equity = balance ${money(balance)} + ${money(inTrades)} in open trades.`
+                  : "Balance plus the profit or loss of open trades."}
+            </InfoTip>
+          </h2>
           <RangePills value={range} options={CHART_RANGES} onChange={setRange} />
         </div>
         <EquityChart points={inRange(curve, range)} currency={focused?.currency ?? main.currency} />
-        {focused && <p className="mt-2 text-[11px] text-muted-foreground">From this account&apos;s closed trades over the last 30 days.</p>}
       </Panel>
 
       <div className="flex flex-wrap items-center justify-between gap-2">

@@ -66,7 +66,7 @@ export function DetailsPanel({ profile, onSaved }: { profile: Profile; onSaved: 
           </Field>
           <Field
             label="Email"
-            hint={
+            note={
               profile.email ? (
                 profile.email_verified ? (
                   <span className="inline-flex items-center gap-1 text-profit">
@@ -147,13 +147,12 @@ export function PasswordPanel({ profile, onSaved }: { profile: Profile; onSaved:
           </Field>
           <Field
             label="New password"
-            hint={
-              tooShort ? <span className="text-amber-300">At least 10 characters.</span> : "At least 10 characters. A few random words work well."
-            }
+            hint="At least 10 characters. A few random words work well."
+            note={tooShort ? <span className="text-amber-300">At least 10 characters.</span> : undefined}
           >
             <Input type="password" value={next} onChange={(e) => setNext(e.target.value)} autoComplete="new-password" aria-invalid={tooShort} />
           </Field>
-          <Field label="Confirm new password" hint={mismatch ? <span className="text-loss">Passwords don&apos;t match.</span> : undefined}>
+          <Field label="Confirm new password" note={mismatch ? <span className="text-loss">Passwords don&apos;t match.</span> : undefined}>
             <Input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="new-password" aria-invalid={mismatch} />
           </Field>
         </div>

@@ -7,6 +7,7 @@ import { Code2, LineChart, Radio } from "lucide-react";
 import { useDashboard } from "@/components/app/dashboard-context";
 import { DEFAULT_TRAIL } from "@/lib/prefs";
 import { useFeedback } from "@/components/app/feedback";
+import { InfoTip } from "@/components/app/info-tip";
 import { CopyRow, Field, bookClass, selectClass } from "@/components/app/widgets";
 import { Switcher } from "@/components/app/workspace";
 import { Button } from "@/components/ui/button";
@@ -225,7 +226,7 @@ export function BotForm({ brokers, onDone }: { brokers: PublicBroker[]; onDone: 
 
       <Field
         label="Broker account"
-        hint={
+        note={
           broker
             ? broker.is_demo
               ? "Demo account — trades use your broker's demo money."
@@ -451,7 +452,14 @@ export function RiskField({ value, onChange, currency = "USD" }: { value: RiskVa
   return (
     <div className="grid gap-1.5">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-medium text-muted-foreground">Risk per trade</span>
+        <span className="flex items-center gap-1 text-xs font-medium text-muted-foreground">
+          Risk per trade
+          <InfoTip label="Risk per trade">
+            {value.mode === "percent"
+              ? "Loss if the stop is hit, as % of equity. 0.5–1% is sensible; hard-capped at 5%."
+              : `Each trade loses about ${symbol}${value.amount || 0} if its stop is hit (never more than 5% of the account).`}
+          </InfoTip>
+        </span>
         <div role="group" aria-label="Risk per trade as" className="flex rounded-lg bg-black/30 p-0.5 text-[11px]">
           {(["percent", "amount"] as const).map((m) => (
             <button
@@ -489,16 +497,10 @@ export function RiskField({ value, onChange, currency = "USD" }: { value: RiskVa
           onChange={(e) => onChange({ ...value, amount: Number(e.target.value) })}
         />
       )}
-      {riskError(value) ? (
+      {riskError(value) && (
         <span role="alert" className="text-[11px] text-loss">
           {riskError(value)}
         </span>
-      ) : (
-      <span className="text-[11px] text-muted-foreground">
-        {value.mode === "percent"
-          ? "Loss if the stop is hit, as % of equity. 0.5–1% is sensible; hard-capped at 5%."
-          : `Each trade loses about ${symbol}${value.amount || 0} if its stop is hit (never more than 5% of the account).`}
-      </span>
       )}
     </div>
   );
@@ -561,11 +563,13 @@ export function MultiplierField({ symbol, value, onChange, label = "Trade size" 
     if (!auto && allowed && !allowed.includes(value)) onChange(AUTO_MULTIPLIER);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [symbol]);
-  const hint = auto
-    ? "Each trade is sized so that hitting your stop loses your risk amount. Nothing else to set."
+  // Automatic needs no explaining on the page; a fixed multiplier's forced-close distance stays on show.
+  const hint = "Each trade is sized so that hitting your stop loses your risk amount. Nothing else to set.";
+  const note = auto
+    ? undefined
     : `Advanced: every trade uses Deriv's ×${value} multiplier. Deriv closes a trade once it has lost its stake, about ${(100 / value).toFixed(value >= 1000 ? 3 : 2)}% of the price from the entry.`;
   return (
-    <Field label={label} hint={hint}>
+    <Field label={label} hint={hint} note={note}>
       <div className="grid gap-2">
         <select
           className={selectClass}

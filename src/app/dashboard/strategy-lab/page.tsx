@@ -7,6 +7,7 @@ import { FlaskConical, Plus, Trophy } from "lucide-react";
 import { AccountSelect, MarketSelect, carryMarket, useMarkets } from "@/components/app/broker-symbol";
 import { useDashboard } from "@/components/app/dashboard-context";
 import { EquityChart } from "@/components/app/equity-chart";
+import { InfoTip } from "@/components/app/info-tip";
 import { DAY_LABELS, DAY_ORDER, HOUR_LABELS, PnlBars, browserZone } from "@/components/app/pnl-bars";
 import { TradingHoursField } from "@/components/app/trading-hours-field";
 import { EmptyState, Field, MetricsGrid, Panel, selectClass } from "@/components/app/widgets";
@@ -216,7 +217,8 @@ export default function StrategyLabPage() {
               <Field
                 label="Market"
                 className="col-span-2"
-                hint={markets.fromBroker ? `${broker?.label}'s own markets and prices` : markets.loading ? "Loading this account's markets…" : broker && broker.kind !== "deriv" ? `${broker.label} can't list its markets here, so this uses Deriv's` : undefined}
+                hint={markets.fromBroker ? `${broker?.label}'s own markets and prices` : undefined}
+                note={markets.loading ? "Loading this account's markets…" : !markets.fromBroker && broker && broker.kind !== "deriv" ? `${broker.label} can't list its markets here, so this uses Deriv's` : undefined}
               >
                 <MarketSelect className={selectClass} value={market} options={markets.options} onChange={setMarket} />
               </Field>
@@ -232,17 +234,19 @@ export default function StrategyLabPage() {
               <Field label="Risk per trade (%)">
                 <Input type="number" step="0.1" value={risk} onChange={(e) => setRisk(Number(e.target.value))} />
               </Field>
-              <Field label="Cost / trade (%)" className="col-span-2">
+              <Field label="Cost / trade (%)" className="col-span-2" hint="Cost is spread + fees. 0.02% ≈ 2 pips on EURUSD.">
                 <Input type="number" step="0.005" value={cost} onChange={(e) => setCost(Number(e.target.value))} />
               </Field>
             </div>
-            <p className="-mt-1 text-[11px] text-muted-foreground">Cost is spread + fees. 0.02% ≈ 2 pips on EURUSD.</p>
           </FieldBox>
 
           {mode === "optimise" ? (
             <>
-              <p className="text-xs text-muted-foreground">
-                Tunes every strategy on the first 70% of the history and judges it only on the last 30% it has never seen.
+              <p className="flex items-center gap-1 text-xs text-muted-foreground">
+                Judged on history it hasn&apos;t seen
+                <InfoTip label="how strategies are judged">
+                  Tunes every strategy on the first 70% of the history and judges it only on the last 30% it has never seen.
+                </InfoTip>
               </p>
               <Button onClick={() => run("optimise")} disabled={busy !== null} className="h-12 w-full text-[15px] font-bold">
                 <Trophy /> {busy === "optimise" ? "Training on history…" : "Find the best strategy"}
@@ -251,7 +255,7 @@ export default function StrategyLabPage() {
           ) : (
             <>
               <FieldBox>
-                <Field label="Strategy" hint={def.style}>
+                <Field label="Strategy" hint={`${def.style}. ${def.description}`}>
                   <select
                     className={selectClass}
                     value={strategyId}
@@ -279,7 +283,6 @@ export default function StrategyLabPage() {
                     </Field>
                   ))}
                 </div>
-                <p className="text-[11px] text-muted-foreground">{def.description}</p>
                 <TradingHoursField value={hours} onChange={setHours} />
               </FieldBox>
               <Button onClick={() => run("backtest")} disabled={busy !== null} className="h-12 w-full text-[15px] font-bold">

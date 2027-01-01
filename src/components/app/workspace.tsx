@@ -6,6 +6,7 @@ import { ExternalLink, LineChart, X } from "lucide-react";
 
 import { useDashboard } from "@/components/app/dashboard-context";
 import { useFeedback } from "@/components/app/feedback";
+import { InfoTip } from "@/components/app/info-tip";
 import { bookClass, bookTitle } from "@/components/app/widgets";
 import { api, money, price } from "@/lib/client";
 import type { Trade } from "@/lib/trading/types";
@@ -114,11 +115,12 @@ export function IconTile({
 }
 
 /** Title inside the right panel. */
-export function AsideTitle({ children, icon: Icon }: { children: React.ReactNode; icon?: React.ComponentType<{ className?: string }> }) {
+export function AsideTitle({ children, icon: Icon, info }: { children: React.ReactNode; icon?: React.ComponentType<{ className?: string }>; info?: React.ReactNode }) {
   return (
     <h2 className="flex items-center gap-2 text-[15px] font-bold text-ivory">
       {Icon && <Icon className="h-4 w-4" />}
       {children}
+      {info && <InfoTip label={typeof children === "string" ? children : "this section"} className="-ml-1">{info}</InfoTip>}
     </h2>
   );
 }

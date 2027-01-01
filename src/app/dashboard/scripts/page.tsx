@@ -20,6 +20,7 @@ import type { BacktestResult } from "@/lib/strategies/backtest";
 import { SCRIPT_REFERENCE, SCRIPT_TEMPLATES, looksLikePine } from "@/lib/strategies/script-templates";
 import { AUTO_MULTIPLIER, DATA_SYMBOLS, TIMEFRAMES, timeframeLabel } from "@/lib/trading/symbols";
 import { genericSymbol } from "@/lib/trading/symbol-match";
+import { InfoTip } from "@/components/app/info-tip";
 import { AccountSelect, BrokerSymbolInput, MarketSelect, carryMarket, useMarkets } from "@/components/app/broker-symbol";
 import type { PublicBroker } from "@/lib/trading/state";
 import { sanitizeTrail, type TrailConfig } from "@/lib/trading/trail";
@@ -210,6 +211,9 @@ function ScriptStudio() {
           ? `Couldn't load ${broker.label}'s markets (${markets.error}), so this shows Deriv's`
           : `${broker.label} can't list its markets here, so tests use Deriv's prices`
         : "Deriv's markets and prices";
+  // Loading, or an account that can't list its markets: on show. Otherwise behind the ⓘ.
+  const marketWarn = !markets.fromBroker && (markets.loading || Boolean(broker && broker.kind !== "deriv"));
+  const marketProps = marketWarn ? { note: marketHint } : { hint: marketHint };
 
   return (
     <Workspace
@@ -255,7 +259,7 @@ function ScriptStudio() {
                   <Field label="Account" className="col-span-2">
                     <AccountSelect brokers={state.brokers} value={brokerId} onChange={setBrokerId} />
                   </Field>
-                  <Field label="Market" className="col-span-2" hint={marketHint}>
+                  <Field label="Market" className="col-span-2" {...marketProps}>
                     <MarketSelect className={selectClass} value={market} options={markets.options} onChange={setMarket} />
                   </Field>
                   <Field label="Timeframe">
@@ -285,9 +289,6 @@ function ScriptStudio() {
                     </Field>
                   ))}
                 </div>
-                {!Object.keys(inputs).length && (
-                  <p className="text-[11px] text-muted-foreground">Settings from your script&apos;s input() calls appear here after a check.</p>
-                )}
               </FieldBox>
               <div className="grid grid-cols-[auto_1fr] gap-2">
                 <Button variant="outline" onClick={() => run("check")} disabled={disabled} className="h-12">
@@ -329,7 +330,7 @@ function ScriptStudio() {
               onMarket={setMarket}
               markets={markets}
               dataSymbol={dataSymbol}
-              marketHint={marketHint}
+              marketProps={marketProps}
               timeframe={timeframe}
               onTimeframe={setTimeframe}
               risk={risk}
@@ -564,7 +565,7 @@ function DeployPanel({
   onMarket,
   markets,
   dataSymbol,
-  marketHint,
+  marketProps,
   timeframe,
   onTimeframe,
   risk,
@@ -586,7 +587,7 @@ function DeployPanel({
   markets: ReturnType<typeof useMarkets>;
   /** The Deriv market with the same prices, or null when Deriv doesn't have it. */
   dataSymbol: string | null;
-  marketHint: string;
+  marketProps: { hint?: string; note?: string };
   timeframe: number;
   onTimeframe: (v: number) => void;
   risk: RiskValue;
@@ -680,7 +681,7 @@ function DeployPanel({
               <AccountSelect brokers={brokers} value={brokerId} onChange={onBrokerId} />
             </div>
           </Field>
-          <Field label="Market" className="col-span-2" hint={marketHint}>
+          <Field label="Market" className="col-span-2" {...marketProps}>
             <MarketSelect className={selectClass} value={market} options={markets.options} onChange={onMarket} />
           </Field>
           <Field label="Timeframe" className="col-span-2">
@@ -730,10 +731,12 @@ function DeployPanel({
           <MultiplierField symbol={market} value={multiplier} onChange={setMultiplier} />
         )}
       </FieldBox>
-        <p className="text-xs text-muted-foreground">
-          Trades {isMt5 ? mt5Symbol || `the ${platform} symbol` : marketLabel} on{" "}
-          {timeframeLabel(timeframe)} candles (the same market and timeframe as the Test tab). Stops come from your script or the stop setting on the Test tab.
-          If the script has onAlert, find its TradingView webhook on the bot&apos;s page.
+        <p className="flex items-center gap-1 text-xs text-muted-foreground">
+          Trades {isMt5 ? mt5Symbol || `the ${platform} symbol` : marketLabel} on {timeframeLabel(timeframe)} candles
+          <InfoTip label="what this bot trades">
+            The same market and timeframe as the Test tab. Stops come from your script or the stop setting on the Test tab. If the script has onAlert,
+            find its TradingView webhook on the bot&apos;s page.
+          </InfoTip>
         </p>
         <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm">
           <input type="checkbox" checked={startNow} onChange={(e) => setStartNow(e.target.checked)} className="h-5 w-5 accent-[#85BB65]" />
@@ -852,11 +855,13 @@ function AlertTester({ code, params, market, timeframe }: { code: string; params
           <Webhook className="h-4 w-4" /> Test a TradingView alert
         </span>
       }
+      info={
+        <>
+          Sends a sample alert through your <code>onAlert(alert, i)</code> on the latest {timeframeLabel(timeframe)} candles. Add any fields your TradingView
+          alert will send.
+        </>
+      }
     >
-      <p className="text-sm text-muted-foreground">
-        Sends a sample alert through your <code className="text-foreground">onAlert(alert, i)</code> on the latest {timeframeLabel(timeframe)} candles. Add
-        any fields your TradingView alert will send.
-      </p>
       <textarea
         value={alertJson}
         onChange={(e) => setAlertJson(e.target.value)}

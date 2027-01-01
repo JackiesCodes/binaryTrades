@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { InfoTip } from "@/components/app/info-tip";
 import { Search, Users } from "lucide-react";
 
 import { useDashboard } from "@/components/app/dashboard-context";
@@ -156,8 +157,11 @@ export default function AdminPage() {
               ["Unconfirmed emails", String(count("unconfirmed")), count("unconfirmed") ? "text-gold" : undefined],
             ]}
           />
-          <p className="rounded-[14px] bg-black/25 p-3 text-xs text-muted-foreground">
-            You never see anyone&apos;s broker keys or passwords. Disabling an account signs it out and stops its bots with the kill switch.
+          <p className="flex items-center gap-1 text-xs text-muted-foreground">
+            What admins can see and do
+            <InfoTip label="admin access">
+              You never see anyone&apos;s broker keys or passwords. Disabling an account signs it out and stops its bots with the kill switch.
+            </InfoTip>
           </p>
         </>
       }

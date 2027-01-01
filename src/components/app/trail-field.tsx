@@ -3,6 +3,7 @@
 import { Input } from "@/components/ui/input";
 import type { TrailConfig } from "@/lib/trading/trail";
 import { cn } from "@/lib/utils";
+import { InfoTip } from "@/components/app/info-tip";
 
 /** "$20" from a number of R and the risk per trade, or "" without a fixed amount. */
 function inMoney(r: number, riskAmount: number | null | undefined, currency: string): string {
@@ -47,15 +48,15 @@ export function TrailField({
         >
           <span className={cn("absolute top-0.5 h-5 w-5 rounded-full bg-ivory transition-all", on ? "left-[18px]" : "left-0.5")} />
         </span>
-        <span className="min-w-0">
-          <span className="block text-sm text-ivory">Protect profits</span>
-          <span className="block text-xs text-muted-foreground">
+        <span className="flex min-w-0 items-center gap-1">
+          <span className="text-sm text-ivory">Protect profits</span>
+          <InfoTip label="Protect profits">
             {on
               ? `Once a trade is ${value.start_r}× its stop distance in profit${inMoney(value.start_r, riskAmount, currency)}, its stop moves ${
                   value.start_r === value.distance_r ? "to break-even" : "up"
                 } and then follows ${value.distance_r}× behind the best price${inMoney(value.distance_r, riskAmount, currency)}. It only moves towards profit.`
               : "Stops stay where they were set: a trade in profit can still go back to a full loss."}
-          </span>
+          </InfoTip>
         </span>
       </label>
       {on && (

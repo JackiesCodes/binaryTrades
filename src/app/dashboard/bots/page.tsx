@@ -67,12 +67,9 @@ function BotsPageInner() {
       }
       aside={
         <div ref={formRef} className="flex scroll-mt-24 flex-col gap-3.5">
-          <AsideTitle>New bot</AsideTitle>
+          <AsideTitle info="It trades on the account you choose: demo money or real money.">New bot</AsideTitle>
           {state.brokers.length ? (
             <>
-              <p className="text-xs text-muted-foreground">
-                It trades on the account you choose (demo money or real money).
-              </p>
               <BotForm key={formKey} brokers={state.brokers} onDone={() => setFormKey((k) => k + 1)} />
             </>
           ) : (

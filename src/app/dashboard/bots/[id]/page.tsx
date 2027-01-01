@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { InfoTip } from "@/components/app/info-tip";
 import { BrokerSymbolInput } from "@/components/app/broker-symbol";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -260,8 +261,9 @@ function BotView({ bot }: { bot: Bot }) {
             </>
           ) : (
             <>
-              <p className="text-xs text-muted-foreground">
-                Send an order now on {broker?.label ?? "this bot's account"}. It goes through Risk Guard and uses the bot&apos;s risk setting.
+              <p className="flex items-center gap-1 text-xs text-muted-foreground">
+                Sends an order now on {broker?.label ?? "this bot's account"}
+                <InfoTip label="manual orders">It goes through Risk Guard and uses the bot&apos;s risk setting.</InfoTip>
               </p>
               <div className="grid grid-cols-2 gap-2">
                 <Button onClick={() => signal("buy")} disabled={busy || !broker} className="h-12 text-[15px] font-bold">
